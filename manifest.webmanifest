@@ -1,0 +1,3 @@
+{ "name": "Stanley 記帳", "short_name": "記帳", "start_url": "./", "scope": "./",
+  "display": "standalone", "background_color": "#0f172a", "theme_color": "#0f172a",
+  "icons": [ { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" } ] }

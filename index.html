@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>記帳</title><meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0f172a;color:#e2e8f0}
+main{max-width:560px;margin:auto;padding:16px}h1{font-size:22px;margin:8px 0 16px}h2{font-size:17px;margin:20px 0 8px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin:10px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,select,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #334155;background:#0b1220;color:inherit}
+input{flex:1;min-width:0}button{background:#0284c7;border:0;cursor:pointer}button:disabled{opacity:.4;cursor:default}button.ghost{background:#334155}button.danger{background:#b91c1c}
+.muted{color:#94a3b8;font-size:14px}.neg{color:#fca5a5}.pos{color:#86efac}.bar{height:8px;border-radius:4px;background:#38bdf8;margin-top:4px}.seg button{background:#334155}.seg button.on{background:#0284c7}.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#334155}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#334155;padding:10px 16px;border-radius:8px;display:none;max-width:90%}
+li{list-style:none;padding:8px 0;border-bottom:1px solid #334155}ul{padding:0;margin:0}.hidden{display:none}
+</style></head>
+<body><main>
+<h1>記帳 <span class="muted" id="who"></span></h1>
+
+<section id="auth" class="card hidden">
+  <div class="row"><input id="email" type="email" placeholder="Email" autocomplete="email"></div>
+  <div class="row" style="margin-top:8px"><input id="pw" type="password" placeholder="密碼（至少 6 碼）" autocomplete="current-password"></div>
+  <div class="row" style="margin-top:8px"><button id="btnLogin">登入</button><button class="ghost" id="btnSignup">註冊</button></div>
+  <p class="muted" id="inviteHint"></p>
+</section>
+
+<section id="home" class="hidden">
+  <div class="card"><div class="row">
+    <input id="newName" placeholder="新帳本名稱"><select id="newType"><option value="personal">個人帳</option><option value="shared">共用帳</option></select>
+    <button id="btnCreate">建立</button></div></div>
+  <h2>我的帳本</h2><ul id="ledgers"></ul>
+  <div id="detail" class="card hidden">
+    <div class="row"><strong id="dName"></strong><span class="tag" id="dRole"></span><span class="muted" id="dType"></span></div>
+    <div id="entryBox" class="hidden"><h2>記一筆</h2>
+      <div class="row seg"><button id="kExp" class="on">支出</button><button id="kInc">收入</button></div>
+      <div class="row" style="margin-top:8px"><input id="eAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="金額（元）"><input id="eDate" type="date" style="flex:0 0 auto"></div>
+      <div class="row" style="margin-top:8px"><select id="eCat" style="flex:1"></select><input id="eNote" placeholder="備註（可不填）"></div>
+      <div class="row" style="margin-top:8px"><button id="btnAdd">儲存</button></div></div>
+    <h2>月報</h2>
+    <div class="row"><button class="ghost" id="mPrev">‹</button><strong id="mLabel" style="flex:1;text-align:center"></strong><button class="ghost" id="mNext">›</button></div>
+    <div class="row" style="margin-top:8px;justify-content:space-between"><span>支出 <b class="neg" id="sumExp">0</b></span><span>收入 <b class="pos" id="sumInc">0</b></span><span>結餘 <b id="sumNet">0</b></span></div>
+    <ul id="report" style="margin-top:8px"></ul>
+    <h2>帳目</h2><ul id="txList"></ul>
+    <div id="importBox" class="hidden"><h2>匯入電子發票</h2>
+      <p class="muted">財政部電子發票整合服務平台下載的「雲端發票明細」CSV。檔案只在這台裝置解析，同一張發票不會重複匯入。</p>
+      <div class="row"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="btnImport" disabled>匯入</button></div>
+      <p class="muted" id="importInfo"></p></div>
+    <div id="inviteBox" class="hidden"><h2>邀請成員</h2>
+      <div class="row"><input id="invEmail" type="email" placeholder="對方 Email"><select id="invRole"><option value="viewer">只能看</option><option value="editor">可記帳</option></select><button id="btnInvite">產生連結</button></div>
+      <p class="muted" id="invLink" style="word-break:break-all"></p></div>
+    <h2>成員</h2><ul id="members"></ul>
+    <div class="row" style="margin-top:12px"><button class="danger hidden" id="btnDelete">刪除帳本</button><button class="ghost hidden" id="btnLeave">退出帳本</button></div>
+  </div>
+  <p style="margin-top:24px"><button class="ghost" id="btnLogout">登出</button></p>
+</section>
+<div id="msg"></div>
+</main>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body></html>
