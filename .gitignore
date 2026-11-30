@@ -1,0 +1,4 @@
+# e2e 實測輸出與相依套件
+dev/e2e/out/
+node_modules/
+*.png
