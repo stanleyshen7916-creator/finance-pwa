@@ -319,5 +319,7 @@ $('btnImport').onclick = async () => {
 };
 
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// 版本號（和 sw.js 的快取名稱一致），顯示在「我的」分頁，方便確認手機是否已更新
+const APP_VERSION = 'v12'; $('appVer').textContent = APP_VERSION;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 render();

@@ -2,7 +2,9 @@
 // 用法：node dev/ui-mock-test.js   （需要 Playwright；可設 PLAYWRIGHT_PATH）。會自己開一個本機靜態伺服器。
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const pw = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const ENGINE = process.env.UI_ENGINE || 'chromium';   // UI_ENGINE=webkit 用 iPhone 模擬（點擊改成觸控 tap）
+const MOBILE = ENGINE === 'webkit' || process.env.UI_MOBILE === '1';
 const ROOT = path.join(__dirname, '..');
 const cfg = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
 const SUPA = cfg.match(/https:\/\/([a-z0-9]+)\.supabase\.co/);
@@ -23,8 +25,8 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     fs.readFile(path.join(ROOT, p), (e, d) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); r.end(d); }); });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}/`;
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 }, serviceWorkers: 'block' });
+  const browser = await pw[ENGINE].launch();
+  const ctx = await browser.newContext(MOBILE ? { ...pw.devices['iPhone 13'], serviceWorkers: 'block' } : { viewport: { width: 420, height: 900 }, serviceWorkers: 'block' });
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const session = { access_token: 'x.' + Buffer.from(JSON.stringify({ sub: 'U1', exp })).toString('base64url') + '.y', token_type: 'bearer', expires_in: 3600, expires_at: exp, refresh_token: 'r',
     user: { id: 'U1', email: '0912345678@family.example.com', aud: 'authenticated', role: 'authenticated' } };
@@ -50,6 +52,7 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     return json({});
   });
   const page = await ctx.newPage(); const errors = [];
+  if (MOBILE) { const click = page.click.bind(page); page.click = (sel, o) => page.tap(sel, o).catch(() => click(sel, o)); }   // 手機：用觸控 tap
   if (process.env.DEBUG_UI) { page.on("console", m => console.log("[console]", m.type(), m.text().slice(0, 200))); page.on("request", r => { if (!r.url().startsWith(base)) console.log("[req]", r.method(), r.url().slice(0, 120)); }); }
   page.on('pageerror', e => errors.push(String(e))); page.on('dialog', d => d.accept());
   try {
