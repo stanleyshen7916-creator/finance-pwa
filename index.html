@@ -45,7 +45,9 @@ details summary{cursor:pointer;color:var(--pri);font-weight:600;list-style:none}
 .tx{display:flex;align-items:center;gap:10px}.tx .ic{width:40px;height:40px;border-radius:12px;background:#eef2ff;display:grid;place-items:center;font-size:20px;flex:none}
 .tx .t{flex:1;min-width:0}.tx .t .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx b{font-size:16px}.tx button{background:none;color:#cbd5e1;padding:6px}
 /* 圖表 */
-.donut-wrap{display:flex;align-items:center;gap:14px}.legend li{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px}.dot{width:10px;height:10px;border-radius:3px;flex:none}
+.donut-wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.legend{min-width:230px}.legend li{display:flex;align-items:center;gap:8px;padding:6px 8px;margin:0 -8px;font-size:14px;cursor:pointer;border-radius:10px}.dot{width:10px;height:10px;border-radius:3px;flex:none}
+.legend li.sel{background:#eef2ff}.legend .lname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.legend .lamt{min-width:54px;text-align:right;font-size:14px}.legend .chev{color:var(--mute);width:12px;text-align:center}
+#catDetail{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}#catDetail .cat-head{padding:8px 0}
 /* 底部分頁 */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:10}
 nav.tabs button{background:none;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 10px;font-size:12px;font-weight:600}
@@ -98,11 +100,11 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
   <!-- 分析 -->
   <div class="tab hidden" id="tabChart">
     <div class="card"><div class="row"><button class="ghost" id="cPrev">‹</button><strong id="cLabel" style="flex:1;text-align:center"></strong><button class="ghost" id="cNext">›</button></div>
-      <h2 style="margin-top:12px">🍩 支出分類</h2><div class="donut-wrap"><div id="donut"></div><ul class="legend" id="legend" style="flex:1"></ul></div></div>
+      <h2 style="margin-top:12px">🍩 支出分類</h2><div class="donut-wrap"><div id="donut"></div><ul class="legend" id="legend" style="flex:1"></ul></div>
+      <p class="muted" style="margin:6px 0 0">點分類可看本月每一筆</p><div id="catDetail" class="hidden"></div></div>
     <div class="card"><h2>📊 近 6 個月</h2><div id="trend"></div>
       <div class="row muted" style="justify-content:center;gap:16px"><span><i class="dot" style="display:inline-block;background:var(--exp)"></i> 支出</span><span><i class="dot" style="display:inline-block;background:var(--inc)"></i> 收入</span></div></div>
     <div class="card"><h2>💳 信用卡（依持卡人）</h2><ul id="byHolder"></ul></div>
-    <div class="card"><h2>📋 分類明細</h2><ul id="report"></ul></div>
   </div>
 
   <!-- 明細 -->
