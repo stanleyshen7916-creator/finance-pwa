@@ -305,7 +305,7 @@ $('legend').onclick = toggleCat; $('donut').onclick = toggleCat;
 async function loadImports() {
   if (!current) return;
   const ups = await run(sb.from('statement_uploads').select('holder,status,error,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
-  const ST = { pending: '⏳ 等待辨識', processing: '🔄 辨識中', done: '✅ 已匯入', failed: '❌ 失敗' };
+  const ST = { pending: '⏳ 等待辨識（電腦開機後自動處理）', processing: '🔄 辨識中', done: '✅ 已匯入', failed: '❌ 失敗' };
   $('uploads').innerHTML = ups.map(u => `<li class="row"><span style="flex:1">💳 ${esc(u.holder)}　<span class="muted">${u.created_at.slice(5, 16).replace('T', ' ')}</span></span>
     <span class="tag${u.status === 'failed' ? ' warn' : ''}" title="${esc(u.error || '')}">${ST[u.status] || u.status}</span></li>`).join('');
   const rs = await run(sb.from('import_runs').select('source,period,title,inserted,duplicates,needs_review,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(30));
@@ -337,7 +337,7 @@ $('billFiles').onchange = async e => {
     await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder, storage_path: path })); ok++;
   }
   e.target.value = '';
-  $('uploadInfo').textContent = `已上傳 ${ok} 張（${holder}），電腦會在離峰時段辨識，完成後會出現在帳目裡。`;
+  $('uploadInfo').textContent = `已上傳 ${ok} 張（${holder}）。電腦開機時幾分鐘內會自動辨識；電腦關機時照片先保存，開機後自動處理，完成後會出現在帳目裡。`;
   if (ok) toast(`已上傳 ${ok} 張 📷`); loadImports();
 };
 

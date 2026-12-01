@@ -1,0 +1,82 @@
+'use strict';
+// WF-FIN-1 測試：node local/n8n/test-wffin.js。不連網：測純函式，並用模擬的 $()／$input 執行每個 Code 節點。
+const assert = require('assert');
+const L = require('./fin-card-logic.js');
+const wf = require('./WF-FIN-1.json');
+let ok = 0, bad = 0;
+const t = async (name, fn) => { try { await fn(); ok++; console.log('PASS ' + name); } catch (e) { bad++; console.log('FAIL ' + name + '：' + e.message); } };
+const node = (name) => wf.nodes.find(n => n.name === name);
+// 以 n8n Code 節點的方式執行（runOnceForAllItems）
+async function runCode(name, { input = [], refs = {}, binary } = {}) {
+  const js = node(name).parameters.jsCode;
+  const $ = (n) => { const items = refs[n] || []; return { first: () => items[0], all: () => items }; };
+  const $input = { all: () => input, first: () => input[0] };
+  const ctx = { helpers: { getBinaryDataBuffer: async () => binary } };
+  return new Function('$', '$input', `return (async function(){${js}\n}).call(this);`).call(ctx, $, $input);
+}
+const J = (o) => ({ json: o });
+(async () => {
+  await t('L01 金額：1,234／-200／(200)／NT$ 99 元', () => assert.deepStrictEqual([L.toAmount('1,234'), L.toAmount('-200'), L.toAmount('(200)'), L.toAmount('NT$ 99 元')], [1234, -200, -200, 99]));
+  await t('L02 日期：補年份、跨年、民國、無效', () => assert.deepStrictEqual([L.toDate('11/03', 2026, 11), L.toDate('12/28', 2027, 1), L.toDate('115/11/03', 2026, 11), L.toDate('2026-02-30', 2026, 2)], ['2026-11-03', '2026-12-28', '2026-11-03', null]));
+  await t('L03 遮卡號', () => assert.ok(L.mask('中油 4311-2222-3333-4444').includes('****') && !/\d{8}/.test(L.mask('中油 4311-2222-3333-4444').replace(/\D/g, ''))));
+  await t('L04 整理：去掉合計行、分類不在清單改 null', () => {
+    const r = L.normalize({ bank: '測試銀行', statement_month: '2026-11', lines: [
+      { date: '11/03', merchant: '測試商店A', amount: '1,200', category: '餐飲', confidence: 0.9 },
+      { date: '11/05', merchant: '本期應繳總額', amount: 5000 },
+      { date: '11/06', merchant: '測試商店B', amount: 300, category: '不存在', confidence: 0.8 }] }, { categories: ['餐飲'] });
+    assert.strictEqual(r.lines.length, 2); assert.strictEqual(r.skipped, 1); assert.strictEqual(r.lines[1].category, null); assert.strictEqual(r.lines[1].confidence, 0);
+  });
+  await t('L05 挑下一張：Ollama 未就緒不挑', () => assert.ok(L.pickNext([{ id: 'a', status: 'pending' }], false).skip));
+  await t('L06 挑下一張：有辨識中就不挑（同時只一張）', () => assert.ok(L.pickNext([{ id: 'a', status: 'processing' }, { id: 'b', status: 'pending' }], true).skip));
+  await t('L07 挑下一張：挑最早的待辨識；空清單（{}）不挑', () => { assert.strictEqual(L.pickNext([{ id: 'a', status: 'pending' }, { id: 'b', status: 'pending' }], true).next.id, 'a'); assert.ok(L.pickNext([{}], true).skip); });
+  await t('L08 模型輸出不是 JSON／沒有明細 → error', () => { assert.ok(L.parseOllama({ message: { content: 'abc' } }, []).error); assert.ok(L.parseOllama({ message: { content: '{"lines":[]}' } }, []).error); });
+
+  const health = J({ models: [{ name: 'qwen2.5vl:7b' }, { name: 'qwen3:8b' }] });
+  await t('N01 挑下一張：有待辨識且模型在 → 輸出一筆', async () => {
+    const r = await runCode('挑下一張', { input: [J({ id: 'u1', status: 'pending', ledger_id: 'L', holder: '我', storage_path: 'L/a.jpg' })], refs: { '檢查 Ollama': [health] } });
+    assert.strictEqual(r.length, 1); assert.strictEqual(r[0].json.id, 'u1');
+  });
+  await t('N02 挑下一張：Ollama 連不上（error）→ 不輸出', async () => {
+    const r = await runCode('挑下一張', { input: [J({ id: 'u1', status: 'pending' })], refs: { '檢查 Ollama': [J({ error: { message: 'ECONNREFUSED' } })] } });
+    assert.strictEqual(r.length, 0);
+  });
+  await t('N03 挑下一張：模型沒裝 → 不輸出', async () => {
+    const r = await runCode('挑下一張', { input: [J({ id: 'u1', status: 'pending' })], refs: { '檢查 Ollama': [J({ models: [{ name: 'qwen3:8b' }] })] } });
+    assert.strictEqual(r.length, 0);
+  });
+  await t('N04 已取得這張？：PATCH 回空（被搶走）→ 停', async () => { assert.strictEqual((await runCode('已取得這張？', { input: [J({})] })).length, 0); });
+  await t('N05 分類清單：收成一筆', async () => {
+    const r = await runCode('分類清單', { input: [J({ name: '餐飲' }), J({ name: '交通' })] });
+    assert.deepStrictEqual(r, [J({ categories: ['餐飲', '交通'] })]);
+  });
+  await t('N06 組辨識請求：圖片轉 base64、帶分類與模型', async () => {
+    const r = await runCode('組辨識請求', { refs: { '分類清單': [J({ categories: ['餐飲'] })] }, binary: Buffer.from('img') });
+    const b = r[0].json.body; assert.strictEqual(b.model, 'qwen2.5vl:7b'); assert.strictEqual(b.messages[0].images[0], Buffer.from('img').toString('base64')); assert.ok(b.messages[0].content.includes('餐飲'));
+  });
+  const claimed = [J({ id: 'u1', holder: '老婆', storage_path: 'L/a.jpg' })];
+  await t('N07 整理明細：正常 → ok 與 RPC 參數', async () => {
+    const content = JSON.stringify({ bank: '測試銀行', statement_month: '2026-11', lines: [{ date: '11/03', merchant: '測試商店A', amount: 1200, category: '餐飲', confidence: 0.9 }] });
+    const r = await runCode('整理明細', { input: [J({ message: { content } })], refs: { '已取得這張？': claimed, '分類清單': [J({ categories: ['餐飲'] })] } });
+    assert.strictEqual(r[0].json.ok, true); assert.strictEqual(r[0].json.body.p_upload, 'u1'); assert.strictEqual(r[0].json.body.p_lines.length, 1); assert.strictEqual(r[0].json.body.p_title, '測試銀行 老婆 的信用卡帳單');
+  });
+  await t('N08 整理明細：沒有明細 → ok=false 與原因', async () => {
+    const r = await runCode('整理明細', { input: [J({ message: { content: '{"lines":[]}' } })], refs: { '已取得這張？': claimed, '分類清單': [J({ categories: [] })] } });
+    assert.strictEqual(r[0].json.ok, false); assert.ok(r[0].json.error.includes('沒有辨識出'));
+  });
+  await t('W01 失敗路徑都接到「標記失敗」（下載、辨識、無明細、匯入）', () => {
+    for (const n of ['下載圖片', 'Ollama 視覺辨識', '有明細？', '匯入明細']) assert.strictEqual(wf.connections[n].main[1][0].node, '標記失敗', n);
+  });
+  await t('W02 只用 Supabase 憑證，不含金鑰字串', () => {
+    const s = JSON.stringify(wf); assert.ok(!/sb_secret_|service_role|eyJhbGci/.test(s));
+    for (const n of wf.nodes.filter(n => String(n.parameters.url || '').includes('supabase.co'))) assert.strictEqual(n.parameters.nodeCredentialType, 'supabaseApi', n.name);
+  });
+  await t('W03 成功的執行不存資料（帳單內容不留在 n8n）', () => assert.strictEqual(wf.settings.saveDataSuccessExecution, 'none'));
+  await t('W04 標記失敗的運算式可執行，原因加中文前綴', () => {
+    const e = node('標記失敗').parameters.jsonBody.replace(/^={{/, '').replace(/}}$/, '');
+    const f = new Function('$prevNode', '$json', 'return ' + e);
+    assert.strictEqual(JSON.parse(f({ name: '下載圖片' }, { error: { message: 'x' } })).error, '下載圖片失敗（圖片不存在或已刪除）：x');
+    assert.strictEqual(JSON.parse(f({ name: '有明細？' }, { error: '沒有辨識出任何消費明細' })).error, '沒有辨識出任何消費明細');
+    assert.strictEqual(JSON.parse(f({ name: '匯入明細' }, { error: { message: 'y'.repeat(300) } })).error.length, 200);
+  });
+  console.log(`${ok} pass / ${bad} fail`); process.exitCode = bad ? 1 : 0;
+})();
