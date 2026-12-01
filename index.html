@@ -17,9 +17,9 @@ li{list-style:none;padding:8px 0;border-bottom:1px solid #334155}ul{padding:0;ma
 <h1>記帳 <span class="muted" id="who"></span></h1>
 
 <section id="auth" class="card hidden">
-  <div class="row"><input id="email" type="email" placeholder="Email" autocomplete="email"></div>
+  <div class="row"><input id="email" type="tel" inputmode="tel" placeholder="手機號碼（例：0912345678）" autocomplete="username"></div>
   <div class="row" style="margin-top:8px"><input id="pw" type="password" placeholder="密碼（至少 6 碼）" autocomplete="current-password"></div>
-  <div class="row" style="margin-top:8px"><button id="btnLogin">登入</button><button class="ghost" id="btnSignup">註冊</button></div>
+  <div class="row" style="margin-top:8px"><button id="btnLogin">登入</button><button class="ghost" id="btnSignup">第一次使用：註冊</button></div>
   <p class="muted" id="inviteHint"></p>
 </section>
 
@@ -45,7 +45,7 @@ li{list-style:none;padding:8px 0;border-bottom:1px solid #334155}ul{padding:0;ma
       <div class="row"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="btnImport" disabled>匯入</button></div>
       <p class="muted" id="importInfo"></p></div>
     <div id="inviteBox" class="hidden"><h2>邀請成員</h2>
-      <div class="row"><input id="invEmail" type="email" placeholder="對方 Email"><select id="invRole"><option value="viewer">只能看</option><option value="editor">可記帳</option></select><button id="btnInvite">產生連結</button></div>
+      <div class="row"><input id="invEmail" type="email" placeholder="家人的手機號碼"><select id="invRole"><option value="viewer">只能看</option><option value="editor">可記帳</option></select><button id="btnInvite">產生連結</button></div>
       <p class="muted" id="invLink" style="word-break:break-all"></p></div>
     <h2>成員</h2><ul id="members"></ul>
     <div class="row" style="margin-top:12px"><button class="danger hidden" id="btnDelete">刪除帳本</button><button class="ghost hidden" id="btnLeave">退出帳本</button></div>
