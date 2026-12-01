@@ -1,36 +1,136 @@
-<!-- Command Center 營運看板「家庭記帳」卡片（佇列 44.5）。整段貼進 CommandCenter.html 營運看板區塊；樣式都加了 fin- 前綴，不影響原頁面。 -->
-<section class="fin-card" id="finCard">
-  <div class="fin-head"><span>🏡 家庭記帳</span><a href="https://stanleyshen7916-creator.github.io/finance-pwa/" target="_blank" rel="noopener">開啟 App ›</a></div>
-  <div class="fin-kpi">
-    <div><small>今日消費</small><b id="finToday">–</b></div>
-    <div><small>本月支出</small><b id="finMonth">–</b></div>
-    <div><small>本月結餘</small><b id="finNet">–</b></div>
+<!-- Command Center 營運看板「家庭記帳」卡片（佇列 44.5；12/1 改版：本年度消費＋去年同期比較）。
+     整段貼在 CommandCenter.html 營運看板 <div class="main"> 的第一個位置；樣式都加了 fin- 前綴，不影響原頁面。
+     資料：/api/finance/year（年度彙總）與 /api/finance/daily（今日、待確認、待辨識），只有彙總數字，不含商店與備註。 -->
+<section class="g panel wide fin-card" style="--glow:var(--green)" id="finCard" aria-labelledby="finTitle">
+  <div class="fin-head">
+    <h2 id="finTitle">🏡 家庭記帳｜<span id="finYear">本</span>年度消費</h2>
+    <div class="fin-tools">
+      <div class="fin-seg" role="group" aria-label="圖表">
+        <button type="button" data-mode="month" aria-pressed="true">每月對照</button>
+        <button type="button" data-mode="cum" aria-pressed="false">累計走勢</button>
+      </div>
+      <a href="https://stanleyshen7916-creator.github.io/finance-pwa/" target="_blank" rel="noopener">開啟 App ›</a>
+    </div>
   </div>
-  <svg id="finSpark" viewBox="0 0 300 70" preserveAspectRatio="none" style="width:100%;height:70px"></svg>
-  <ul id="finCats" class="fin-cats"></ul>
+  <div class="fin-kpi">
+    <div><small>今年累計支出</small><b id="finYtd">–</b><em id="finYtdCmp"></em></div>
+    <div><small>本月支出</small><b id="finMtd">–</b><em id="finMtdCmp"></em></div>
+    <div><small>今年累計結餘</small><b id="finNet">–</b><em id="finNetCmp"></em></div>
+    <div><small>今日消費</small><b id="finToday">–</b><em id="finCnt"></em></div>
+  </div>
+  <div class="fin-body">
+    <div class="fin-chart">
+      <div class="fin-legend"><span class="fin-k fin-k-now"></span><span id="finLgNow">今年</span><span class="fin-k fin-k-last"></span><span id="finLgLast">去年</span><span class="fin-note" id="finChartNote"></span></div>
+      <svg id="finChart" viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="今年與去年每月支出對照"></svg>
+      <div class="fin-axis" id="finAxis"></div>
+    </div>
+    <table class="fin-cats" aria-label="分類支出：今年與去年同期">
+      <thead><tr><th>分類</th><th>今年</th><th>去年同期</th><th>增減</th></tr></thead>
+      <tbody id="finCats"><tr><td colspan="4">讀取中…</td></tr></tbody>
+    </table>
+  </div>
   <div class="fin-foot" id="finFoot"></div>
 </section>
 <style>
-.fin-card{border-radius:16px;padding:16px;background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.25);font-family:system-ui,"Noto Sans TC",sans-serif}
-.fin-head{display:flex;justify-content:space-between;font-weight:700;margin-bottom:10px}.fin-head a{font-weight:500;font-size:13px;color:#38bdf8;text-decoration:none}
-.fin-kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.fin-kpi small{display:block;opacity:.7;font-size:12px}.fin-kpi b{font-size:20px}
-.fin-cats{list-style:none;padding:0;margin:8px 0 0;font-size:13px}.fin-cats li{display:flex;justify-content:space-between;padding:3px 0}
-.fin-foot{font-size:12px;opacity:.7;margin-top:6px}
+.fin-card .fin-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.fin-card .fin-head h2{margin:0}
+.fin-tools{display:flex;align-items:center;gap:12px}.fin-tools a{font-size:13px;color:#38bdf8;text-decoration:none;white-space:nowrap}
+.fin-seg{display:flex;border:1px solid rgba(148,163,184,.35);border-radius:999px;overflow:hidden}
+.fin-seg button{background:none;border:0;color:inherit;opacity:.7;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.fin-seg button[aria-pressed="true"]{background:rgba(56,189,248,.25);opacity:1;font-weight:700}
+.fin-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.fin-kpi>div{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04)}
+.fin-kpi small{display:block;opacity:.7;font-size:12px}.fin-kpi b{display:block;font-size:22px;line-height:1.3}
+.fin-kpi em{display:block;font-style:normal;font-size:12px;opacity:.85}
+.fin-up{color:#fb7185}.fin-down{color:#4ade80}
+.fin-body{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
+.fin-legend{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;flex-wrap:wrap}
+.fin-k{display:inline-block;width:10px;height:10px;border-radius:2px}.fin-k-now{background:#38bdf8}.fin-k-last{background:rgba(148,163,184,.55);margin-left:8px}
+.fin-note{margin-left:auto;opacity:.7}
+.fin-chart svg{width:100%;height:200px;display:block;margin-top:6px}
+.fin-axis{display:grid;grid-template-columns:repeat(12,1fr);font-size:11px;opacity:.65;text-align:center}
+.fin-cats{width:100%;border-collapse:collapse;font-size:13px}
+.fin-cats th{text-align:right;font-weight:500;opacity:.7;padding:4px 6px;border-bottom:1px solid rgba(148,163,184,.25)}
+.fin-cats th:first-child,.fin-cats td:first-child{text-align:left}
+.fin-cats td{text-align:right;padding:4px 6px;font-variant-numeric:tabular-nums}
+.fin-foot{font-size:12px;opacity:.7;margin-top:10px}
+@media (max-width:900px){.fin-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.fin-body{grid-template-columns:1fr}}
 </style>
 <script>
-(async function finLoad() {
-  const $ = id => document.getElementById(id), fmt = n => Number(n || 0).toLocaleString('zh-TW');
-  try {
-    const d = await (await fetch('/api/finance/daily')).json();
-    if (d.error) { $('finFoot').textContent = d.error; return; }
-    $('finToday').textContent = fmt(d.today); $('finMonth').textContent = fmt(d.month_expense);
-    $('finNet').textContent = fmt(d.month_income - d.month_expense);
-    const pts = d.daily || [], max = Math.max(1, ...pts.map(p => p.expense));
-    const xy = pts.map((p, i) => `${(i / Math.max(1, pts.length - 1) * 300).toFixed(1)},${(66 - p.expense / max * 60).toFixed(1)}`);
-    $('finSpark').innerHTML = `<polyline points="0,70 ${xy.join(' ')} 300,70" fill="rgba(244,63,94,.18)" stroke="none"/>
-      <polyline points="${xy.join(' ')}" fill="none" stroke="#f43f5e" stroke-width="2"/>`;
-    $('finCats').innerHTML = (d.by_category || []).slice(0, 5).map(c => `<li><span>${c.icon} ${c.category}</span><span>${fmt(c.total)}</span></li>`).join('');
-    $('finFoot').textContent = `近 30 天每日支出｜待確認 ${d.needs_review} 筆｜帳單待辨識 ${d.pending_uploads} 張｜更新 ${new Date(d.generated_at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
-  } catch (e) { $('finFoot').textContent = '記帳資料讀取失敗'; }
+(function () {
+  const $f = id => document.getElementById(id), fmt = n => Number(n || 0).toLocaleString('zh-TW');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // 支出增加＝紅、減少＝綠；去年同期為 0 時不算百分比
+  const cmp = (now, last, lowerIsBetter = true) => {
+    now = Number(now || 0); last = Number(last || 0);
+    if (!last) return now ? '<span>去年同期無資料</span>' : '';
+    const pct = Math.round((now - last) / Math.abs(last) * 100);
+    const cls = pct === 0 ? '' : ((pct > 0) === lowerIsBetter ? 'fin-up' : 'fin-down');
+    return `<span class="${cls}">${pct > 0 ? '▲' : pct < 0 ? '▼' : '＝'} ${Math.abs(pct)}%</span> <span>去年同期 ${fmt(last)}</span>`;
+  };
+  let year = null, mode = 'month';
+  function draw() {
+    if (!year) return;
+    const svg = $f('finChart'), W = 600, H = 200, pad = 6, nowM = Number(String(year.as_of).slice(5, 7)) || 12;
+    const ms = year.months || [];
+    let now, last, note;
+    if (mode === 'cum') {
+      let a = 0, b = 0;
+      now = ms.map(m => m.month <= nowM ? (a += Number(m.expense)) : null);
+      last = ms.map(m => (b += Number(m.last_expense)));
+      note = '累計：今年到本月、去年整年';
+    } else {
+      now = ms.map(m => m.month <= nowM ? Number(m.expense) : null);
+      last = ms.map(m => Number(m.last_expense));
+      note = `每月：去年為整月，今年 ${nowM} 月到今天`;
+    }
+    $f('finChartNote').textContent = note;
+    const max = Math.max(1, ...now.filter(v => v != null), ...last), y = v => H - pad - v / max * (H - pad * 2), cw = W / 12;
+    let out = '';
+    for (let i = 1; i < 4; i++) out += `<line x1="0" x2="${W}" y1="${(H / 4 * i).toFixed(1)}" y2="${(H / 4 * i).toFixed(1)}" stroke="rgba(148,163,184,.15)"/>`;
+    if (mode === 'cum') {
+      const line = (arr, color, dash) => { const pts = arr.map((v, i) => v == null ? null : `${(cw * i + cw / 2).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean);
+        return pts.length ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="2.5" ${dash ? 'stroke-dasharray="6 4"' : ''}/>` : ''; };
+      out += line(last, 'rgba(148,163,184,.8)', true) + line(now, '#38bdf8', false);
+    } else {
+      const bw = cw * 0.34;
+      ms.forEach((m, i) => {
+        const x = cw * i + cw / 2;
+        out += `<rect x="${(x - bw).toFixed(1)}" y="${y(last[i]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - pad - y(last[i])).toFixed(1)}" fill="rgba(148,163,184,.55)"><title>${year.year - 1} 年 ${m.month} 月：${fmt(last[i])}</title></rect>`;
+        if (now[i] != null) out += `<rect x="${x.toFixed(1)}" y="${y(now[i]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - pad - y(now[i])).toFixed(1)}" fill="#38bdf8"><title>${year.year} 年 ${m.month} 月：${fmt(now[i])}</title></rect>`;
+      });
+    }
+    svg.innerHTML = out;
+  }
+  document.querySelectorAll('#finCard .fin-seg button').forEach(b => b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('#finCard .fin-seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    draw();
+  }));
+  async function load() {
+    try {
+      const [y, d] = await Promise.all(['/api/finance/year', '/api/finance/daily'].map(u => fetch(u, { cache: 'no-store' }).then(r => r.json())));
+      if (y.error) { $f('finFoot').textContent = y.error; return; }
+      year = y;
+      $f('finYear').textContent = y.year; $f('finLgNow').textContent = `${y.year} 年`; $f('finLgLast').textContent = `${y.year - 1} 年`;
+      $f('finAxis').innerHTML = Array.from({ length: 12 }, (_, i) => `<span>${i + 1}月</span>`).join('');
+      $f('finYtd').textContent = fmt(y.ytd_expense); $f('finYtdCmp').innerHTML = cmp(y.ytd_expense, y.last_ytd_expense);
+      $f('finMtd').textContent = fmt(y.mtd_expense); $f('finMtdCmp').innerHTML = cmp(y.mtd_expense, y.last_mtd_expense);
+      const net = Number(y.ytd_income) - Number(y.ytd_expense), lastNet = Number(y.last_ytd_income) - Number(y.last_ytd_expense);
+      $f('finNet').textContent = fmt(net);
+      $f('finNetCmp').innerHTML = (y.last_ytd_income || y.last_ytd_expense) ? `<span>去年同期 ${fmt(lastNet)}</span>` : '<span>收入 ' + fmt(y.ytd_income) + '</span>';
+      $f('finToday').textContent = d && !d.error ? fmt(d.today) : '–';
+      $f('finCnt').innerHTML = `<span>今年 ${fmt(y.ytd_count)} 筆｜去年同期 ${fmt(y.last_ytd_count)} 筆</span>`;
+      const cats = y.by_category || [];
+      $f('finCats').innerHTML = cats.length ? cats.map(c => {
+        const t = Number(c.total), l = Number(c.last_total), p = l ? Math.round((t - l) / l * 100) : null;
+        return `<tr><td>${esc(c.icon)} ${esc(c.category)}</td><td>${fmt(t)}</td><td>${l ? fmt(l) : '—'}</td><td class="${p == null || p === 0 ? '' : p > 0 ? 'fin-up' : 'fin-down'}">${p == null ? '—' : (p > 0 ? '▲' : p < 0 ? '▼' : '＝') + ' ' + Math.abs(p) + '%'}</td></tr>`;
+      }).join('') : '<tr><td colspan="4">今年尚無分類支出</td></tr>';
+      draw();
+      const extra = d && !d.error ? `待確認 ${fmt(d.needs_review)} 筆｜帳單待辨識 ${fmt(d.pending_uploads)} 張｜` : '';
+      $f('finFoot').textContent = `同期＝去年 1/1 到去年的今天（${String(y.as_of).slice(5).replace('-', '/')}）｜${extra}更新 ${new Date(y.generated_at || Date.now()).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
+    } catch (e) { $f('finFoot').textContent = '記帳資料讀取失敗'; }
+  }
+  load(); setInterval(load, 300000);
 })();
 </script>
