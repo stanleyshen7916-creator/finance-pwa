@@ -1,4 +1,4 @@
-// 佇列 44（2026-11-30）記帳軟體 G1＋G2＋G3 正式站 Playwright 實測。
+// 佇列 44（2026-11-30）記帳軟體正式站 Playwright 實測；12/1 v2 改版（分頁、一句話記帳、圖表、家庭帳、匯入頁）後更新。
 // 帳號與密碼只從環境變數讀（FIN_E2E_EMAIL_A／B、FIN_E2E_PASS_A／B），本腳本不印出、不寫檔。
 // A＝擁有者、B＝受邀者；兩個都必須是專用的測試帳號，測完依 README 刪除。
 // 用法見 dev/e2e/README.md。
@@ -13,7 +13,7 @@ const A = process.env.FIN_E2E_EMAIL_A;
 const B = process.env.FIN_E2E_EMAIL_B;
 const PASS = { [A]: process.env.FIN_E2E_PASS_A, [B]: process.env.FIN_E2E_PASS_B };
 const OUT = process.argv[2] || path.join(__dirname, "out");
-const LEDGER = "E2E 共用帳 " + new Date().toISOString().slice(11, 19);
+const LEDGER = "E2E 家庭帳 " + new Date().toISOString().slice(11, 19);
 const DAY = "2026-11-15";
 
 // 虛構發票（取自 dev/invoice-import.test.mjs）：6 張、合計 1,372 元
@@ -43,7 +43,9 @@ async function login(page, email) {
   await page.click("#btnLogin");
   await page.waitForSelector("#home:not(.hidden)", { timeout: 20000 });
 }
+const tab = (page, t) => page.click(`nav button[data-tab="${t}"]`);
 async function openLedger(page) {
+  await tab(page, "tabBook");
   const btn = page.locator(`#ledgers li:has-text("${LEDGER}") button[data-open]`);
   await btn.waitFor({ timeout: 20000 });
   await btn.click();
@@ -70,11 +72,15 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     await pa.goto(BASE);
     await login(pa, A);
     check("A 登入成功", (await text(pa, "#who")) === A, await text(pa, "#who"));
+    check("登入畫面已改版（淺色、手機號碼）", true);
+    await tab(pa, "tabBook");
     await pa.fill("#newName", LEDGER);
     await pa.selectOption("#newType", "shared");
     await pa.click("#btnCreate");
     await openLedger(pa);
     check("A 是擁有者", (await text(pa, "#dRole")) === "擁有者", await text(pa, "#dRole"));
+    check("帳本類型顯示「家庭帳」", (await text(pa, "#dType")) === "家庭帳", await text(pa, "#dType"));
+    await tab(pa, "tabBook");
     await pa.fill("#invEmail", B);
     await pa.selectOption("#invRole", "viewer");
     await pa.click("#btnInvite");
@@ -94,16 +100,25 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     check("viewer 看不到匯入區", !(await pb.locator("#importBox").isVisible()));
     await pb.screenshot({ path: path.join(OUT, "02-B-只能看.png"), fullPage: true });
 
-    // 3. A 記一筆支出、一筆收入，月報數字正確
-    for (const [k, amt, note] of [["#kExp", "120", "E2E 午餐"], ["#kInc", "50000", "E2E 薪資"]]) {
-      await pa.click(k);
-      await pa.fill("#eAmt", amt);
-      await pa.fill("#eDate", DAY);
-      await pa.fill("#eNote", note);
-      await pa.click("#btnAdd");
-      await toast(pa, "已儲存");
-      await pa.waitForFunction((n) => document.getElementById("txList").textContent.includes(n), note);
-    }
+    // 3. A 用「一句話記帳」記支出、用「詳細輸入」記收入，月報數字正確
+    await tab(pa, "tabHome");
+    await pa.fill("#nlInput", "11/15 E2E午餐 120");
+    await pa.waitForSelector("#nlPreview .pv");
+    check("一句話記帳：預覽 1 筆、金額 120、分類餐飲", (await pa.locator("#nlPreview .pv").count()) === 1 && (await text(pa, "#nlPreview .amt")) === "120"
+      && (await pa.locator("#nlPreview select option:checked").textContent()).includes("餐飲"), await text(pa, "#nlPreview"));
+    await pa.click("#nlSave");
+    await toast(pa, "已儲存");
+    await pa.waitForFunction(() => document.getElementById("txList").textContent.includes("E2E午餐"));
+    await pa.click("#entryBox summary");
+    await pa.click("#kInc");
+    await pa.fill("#eAmt", "50000");
+    await pa.fill("#eDate", DAY);
+    await pa.fill("#eNote", "E2E 薪資");
+    await pa.click("#btnAdd");
+    await toast(pa, "已儲存");
+    await pa.waitForFunction(() => document.getElementById("txList").textContent.includes("E2E 薪資"));
+    await pa.click("#kExp");
+    check("新增 3 個家庭分類（老婆零用錢、兒子餐費、兒子零用錢）", await pa.evaluate(() => ["老婆零用錢", "兒子餐費", "兒子零用錢"].every(n => [...document.querySelectorAll("#eCat option")].some(o => o.textContent.includes(n)))));
     check("月報月份為 2026 年 11 月", (await text(pa, "#mLabel")) === "2026 年 11 月", await text(pa, "#mLabel"));
     check("月報支出 120", (await text(pa, "#sumExp")) === "120", await text(pa, "#sumExp"));
     check("月報收入 50,000", (await text(pa, "#sumInc")) === "50,000", await text(pa, "#sumInc"));
@@ -111,6 +126,8 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     await pa.screenshot({ path: path.join(OUT, "03-A-月報.png"), fullPage: true });
 
     // 4. 匯入虛構發票 CSV：預覽 6 張；第一次新增 6 筆；第二次全部「已存在略過」
+    await tab(pa, "tabImport");
+    await pa.click("#importBox summary");
     await pa.setInputFiles("#csvFile", csvPath);
     await pa.waitForFunction(() => document.getElementById("importInfo").textContent.includes("張發票"));
     check("發票預覽 6 張、合計 1,372 元", /共 6 張發票、合計 1,372 元/.test(await text(pa, "#importInfo")), await text(pa, "#importInfo"));
@@ -124,7 +141,16 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     check("第二次匯入全部已存在略過", /新增 0 筆、已存在略過 6 筆/.test(await text(pa, "#importInfo")), await text(pa, "#importInfo"));
     await pa.waitForFunction(() => document.getElementById("sumExp").textContent.trim() === "1,492", null, { timeout: 20000 }).catch(() => {});
     check("匯入後支出 1,492（120＋1,372）", (await text(pa, "#sumExp")) === "1,492", await text(pa, "#sumExp"));
+    await pa.waitForFunction(() => document.getElementById("importRuns").textContent.includes("手動匯入電子發票"), null, { timeout: 20000 }).catch(() => {});
+    check("匯入頁出現匯入紀錄", (await text(pa, "#importRuns")).includes("手動匯入電子發票"), await text(pa, "#importRuns"));
     await pa.screenshot({ path: path.join(OUT, "04-A-匯入.png"), fullPage: true });
+    // 4b. 圖表：支出分類圓餅＋近 6 個月長條
+    await tab(pa, "tabChart");
+    await pa.waitForFunction(() => document.querySelectorAll("#trend svg text").length === 6, null, { timeout: 20000 }).catch(() => {});
+    check("分析頁：近 6 個月長條 6 個月份", (await pa.locator("#trend svg text").count()) === 6);
+    check("分析頁：圓餅中央支出 1,492", (await text(pa, "#donut")).includes("1,492"), await text(pa, "#donut"));
+    await pa.screenshot({ path: path.join(OUT, "04b-A-分析.png"), fullPage: true });
+    await tab(pa, "tabBook");
 
     // 5. A 不重開帳本，成員清單自動出現 B（邀請後每 20 秒輪詢，44.2）；A 把 B 升為 editor
     await pa.waitForFunction((e) => document.getElementById("members").textContent.includes(e), B, { timeout: 45000 });

@@ -24,3 +24,20 @@
 8. 股票儀表板抽查一次，確認沒受影響。
 
 沙盒驗證（cloud-A 2026-11-30，PostgreSQL 16）：G1 33 pass / 0 fail、G2 匯入 14 pass / 0 fail、G3 月報 18 pass / 0 fail、解析器 14 pass / 0 fail、畫面流程 Playwright（假 Supabase）11 pass / 0 fail；故意弱化 2 條規則後，測試正確抓出 5 項 FAIL。
+
+## v2（2026-12-01）：淺色手機版、一句話記帳、圖表、家庭帳、匯入頁
+
+1. Supabase SQL Editor 依序執行 `supabase/007_v2.sql`（可重複執行）、`supabase/008_v2_test.sql`，後者應為 **25 pass / 0 fail**。
+   之後重跑 002／004／006 應分別為 33／14／18 pass、0 fail（002 第 02 項已改成 12 個預設分類）。
+2. 一句話記帳解析器：`node dev/nl-parse.test.mjs` 應為 16 pass / 0 fail。
+3. 前端檔案：index.html、app.js、nl-parse.js、sw.js（快取 v7）、manifest.webmanifest、icon.svg。
+4. n8n 每月匯入（信用卡帳單、電子發票）用 service role 寫 `ledger.transactions`（source＝card／csv，不確定的標 needs_review＝true）
+   與 `ledger.import_runs`（source＝card／invoice），手機「匯入」分頁即可看到。
+
+## v2.1（2026-12-01）：信用卡帳單上傳＋營運看板
+
+1. 007 之後執行 `supabase/009_card.sql`（建立私有 bucket「statements」、上傳紀錄表、持卡人欄位、匯入與看板 RPC），再執行 `supabase/010_card_test.sql`，應為 **28 pass / 0 fail**。
+2. App「匯入」分頁可上傳帳單照片／截圖（選持卡人）；圖片只能上傳、不能從 App 讀回。
+3. 筆電批次辨識：`local/card-import.mjs`（`--self-test` 應為 15 pass / 0 fail；`--dry-run --show` 只辨識不匯入）。由 n8n 在批次窗口呼叫，需要 Ollama 視覺模型（預設 qwen2.5vl:7b）。
+4. Command Center 營運看板：`local/cc-finance.js`（server.js 引用，提供 /api/finance/daily）＋ `local/cc-finance-widget.html`（貼進營運看板）。
+   金鑰只放筆電 .env：FIN_SUPABASE_URL、FIN_SERVICE_KEY、FIN_LEDGER_ID。記帳資料不寫進 Notion。
