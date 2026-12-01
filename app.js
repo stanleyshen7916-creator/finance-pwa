@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js';
-import { parse as parseSentence } from './nl-parse.js';
+import { parseInvoiceCsv } from './invoice-import.js?v=13';
+import { parse as parseSentence } from './nl-parse.js?v=13';
 
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: 'ledger' } });
@@ -319,7 +319,26 @@ $('btnImport').onclick = async () => {
 };
 
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
-// 版本號（和 sw.js 的快取名稱一致），顯示在「我的」分頁，方便確認手機是否已更新
-const APP_VERSION = 'v12'; $('appVer').textContent = APP_VERSION;
+// ===== 版本與更新 =====
+// 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
+const APP_VERSION = 'v13'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+// 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
+async function hardReload() {
+  try { for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.unregister(); } catch {}
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  location.replace(location.pathname + '?r=' + Date.now());
+}
+// 開啟 App、切回 App 時向伺服器確認版本；有新版就在頂端提示
+async function checkUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { version } = await r.json();
+    show('updBar', !!version && version !== APP_VERSION);
+  } catch {}
+}
+$('btnUpd').onclick = hardReload; $('btnReload').onclick = hardReload;
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+if (location.search.includes('r=')) history.replaceState(null, '', location.pathname);
 render();

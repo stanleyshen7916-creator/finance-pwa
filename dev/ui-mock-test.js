@@ -101,6 +101,19 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     await page.click('#recent li.tx[data-id="T2"] button[data-del]');
     await page.waitForFunction(() => !document.querySelector('#recent li.tx[data-id="T2"]'));
     check('點 ✕ 直接刪除、不開視窗', (await page.locator('#editDlg[open]').count()) === 0);
+    // 7. 版本一致、有新版時頂端提示
+    const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+    const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);
+    const vs = { 'version.json': ver, 'app.js APP_VERSION': (R('app.js').match(/APP_VERSION = '(v\d+)'/) || [])[1], 'sw.js': 'v' + (R('sw.js').match(/fin-shell-v(\d+)/) || [])[1] };
+    const qs = [...R('index.html').matchAll(/\?v=(\d+)/g), ...R('app.js').matchAll(/\?v=(\d+)/g), ...R('sw.js').matchAll(/\?v=(\d+)/g)].map(m => m[1]);
+    check('版本一致（version.json／APP_VERSION／sw.js／所有 ?v=）', Object.values(vs).every(v => v === ver) && qs.length >= 8 && qs.every(q => q === num), { vs, qs });
+    await page.click('nav button[data-tab="tabBook"]');
+    check('「我的」分頁顯示版本號', (await page.textContent('#appVer')) === ver, await page.textContent('#appVer'));
+    check('同版本時不顯示更新提示', await page.locator('#updBar').isHidden());
+    await page.route('**/version.json*', r => r.fulfill({ contentType: 'application/json', body: '{"version":"v999"}' }));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForSelector('#updBar:not(.hidden)', { timeout: 5000 }).catch(() => {});
+    check('伺服器有新版時頂端出現「立即更新」', await page.locator('#updBar').isVisible());
     check('頁面沒有 JS 錯誤', errors.length === 0, errors);
   } catch (e) { failed++; console.log('FAIL 中斷：' + String(e.message || e).split('\n')[0] + '｜訊息：' + (await page.textContent('#msg').catch(() => '')) + '｜錯誤：' + errors.join(' | ')); await page.screenshot({ path: path.join(__dirname, 'e2e', 'out', 'ui-mock-中斷.png') }).catch(() => {}); }
   finally { await browser.close(); srv.close(); console.log(`\n${passed} pass / ${failed} fail`); process.exitCode = failed ? 1 : 0; }
