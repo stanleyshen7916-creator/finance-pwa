@@ -46,7 +46,7 @@ select pg_temp.as_user('a');
 with x as (insert into ledger.ledgers(name,type) values ('A 個人','personal') returning id) insert into t_ids select 'pa', id::text from x;
 with x as (insert into ledger.ledgers(name,type) values ('A 共用','shared') returning id) insert into t_ids select 'sa', id::text from x;
 select pg_temp.check_count('01 建帳本自動成為 owner', $q$select count(*) from ledger.ledger_members where role='owner' and user_id=auth.uid()$q$, 2);
-select pg_temp.check_count('02 新帳本自動建立 9 個預設分類', $q$select count(*) from ledger.categories where ledger_id=(select v::uuid from t_ids where k='pa')$q$, 9);
+select pg_temp.check_count('02 新帳本自動建立 12 個預設分類（v2 起含 3 個家庭分類；只跑 001 時為 9）', $q$select count(*) from ledger.categories where ledger_id=(select v::uuid from t_ids where k='pa')$q$, 12);
 select pg_temp.check('03 A 可在個人帳記帳', $q$insert into ledger.transactions(ledger_id,amount,note) select v::uuid,-120,'午餐' from t_ids where k='pa'$q$, true);
 select pg_temp.check('04 不可冒用他人建立帳本', $q$insert into ledger.ledgers(name,type,owner_id) values ('偽造','personal','00000000-0000-0000-0000-00000000000b')$q$, false);
 select pg_temp.check('05 個人帳不能邀請', $q$select ledger.create_invite((select v::uuid from t_ids where k='pa'),'b@test.local','viewer')$q$, false);
