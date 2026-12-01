@@ -1,4 +1,4 @@
-// 一句話記帳解析器測試：node dev/nl-parse.test.mjs，應為 16 pass / 0 fail
+// 一句話記帳解析器測試：node dev/nl-parse.test.mjs，應為 20 pass / 0 fail
 import { parse } from '../nl-parse.js';
 const names=[['餐飲','expense'],['交通','expense'],['居家','expense'],['老婆零用錢','expense'],['兒子餐費','expense'],['兒子零用錢','expense'],['其他支出','expense'],['薪資','income'],['其他收入','income']];
 const cats=names.map(([n,k],i)=>({id:'c'+i,name:n,kind:k})); const nm=id=>cats.find(c=>c.id===id)?.name??'未分類';
@@ -18,6 +18,11 @@ const cases=[
  ['神秘東西 77', [['expense',77,'2026-12-01','未分類']]],
  ['一百零五 早餐', [['expense',105,'2026-12-01','餐飲']]], ['90 買菜，50 停車', [['expense',90,'2026-12-01','餐飲'],['expense',50,'2026-12-01','交通']]],
  ['早餐 一百零五', [['expense',105,'2026-12-01','餐飲']]],
+ // 12/1 desktop：店名／品名裡的數字不能被拆成另一筆（7-11、iPhone15、全家2號店、E2E）
+ ['7-11 咖啡 65', [['expense',65,'2026-12-01','餐飲']]],
+ ['iPhone15 手機殼 390', [['expense',390,'2026-12-01','未分類']]],
+ ['全家2號店 飲料 45', [['expense',45,'2026-12-01','餐飲']]],
+ ['11/15 E2E午餐 120', [['expense',120,'2026-11-15','餐飲']]],
 ];
 let ok=0,bad=0;
 for (const [t,exp] of cases){const got=parse(t,{cats,today}).map(i=>[i.kind,i.amount,i.date,nm(i.categoryId)]);

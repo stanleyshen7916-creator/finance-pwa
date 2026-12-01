@@ -74,18 +74,34 @@ function guessCategory(label, kind, cats, rules) {
 export function parse(text, { cats = [], rules = [], today = new Date() } = {}) {
   let [t, date] = takeDate(toArabic(String(text || '')), today);
   t = t.replace(/[,，](?=\d{3}\b)/g, '');   // 1,200 → 1200
+  // 金額＝獨立的數字：前面不是英數字、連字號或小數點，後面不是英文字母或連字號。
+  // 這樣「7-11」「E2E」「iPhone15」裡的數字留在品名裡，不會被拆成另一筆（12/1 desktop 修正）。
+  // 不用 regex lookbehind：舊版 iOS Safari 不支援，會讓整個 App 載入失敗。
+  const nums = [];
+  const nre = /\d+(?:\.\d+)?/g;
+  let x;
+  while ((x = nre.exec(t))) {
+    const s = x.index, e = s + x[0].length, prev = t[s - 1] || '', next = t[e] || '';
+    if (/[A-Za-z0-9\-.]/.test(prev) || /[A-Za-z\-號店樓館路段巷弄]/.test(next)) continue;   // 「全家2號店」「3樓」是店名／地址
+    nums.push({ s, e, v: x[0] });
+  }
   const items = [];
-  const re = /([^\d，,、；;\n]*?)\s*(\d+(?:\.\d+)?)\s*(?:元|塊|块|nt|NT)?/g;
-  let m;
-  while ((m = re.exec(t))) {
-    if (!m[0]) { re.lastIndex++; continue; }
-    const amount = Math.round(Number(m[2]));
-    let label = m[1].replace(/[，,、；;。.\s]+/g, ' ').trim();
-    if (!label) {   // 金額在前：「90 買菜」→ 取數字後面到下一個數字或分隔符號的文字
-      const rest = t.slice(re.lastIndex).match(/^[^\d，,、；;\n]*/)[0];
-      label = rest.trim(); re.lastIndex += rest.length;
+  let from = 0;
+  for (let i = 0; i < nums.length; i++) {
+    const { s, e, v } = nums[i];
+    let end = e;
+    const unit = t.slice(end).match(/^\s*(?:元|塊|块|nt|NT)/);
+    if (unit) end += unit[0].length;
+    // 標籤：上一筆結束後到這個數字前的文字（只取最後一個分隔符號之後）
+    let label = t.slice(from, s).split(/[，,、；;\n]/).pop().replace(/[，,、；;。\s]+/g, ' ').trim();
+    if (!label) {   // 金額在前：「90 買菜」→ 取數字後面到下一個金額或分隔符號的文字
+      const stop = i + 1 < nums.length ? nums[i + 1].s : t.length;
+      const rest = t.slice(end, stop).match(/^[^，,、；;\n]*/)[0];
+      label = rest.trim(); end += rest.length;
     }
+    from = end;
     label = label.slice(0, 20);
+    const amount = Math.round(Number(v));
     if (!amount || amount <= 0) continue;
     const kind = INCOME.test(label) ? 'income' : 'expense';
     items.push({ kind, amount, date, label: label || '未命名', categoryId: guessCategory(label, kind, cats, rules), keyword: label });
