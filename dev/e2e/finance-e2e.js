@@ -68,7 +68,7 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
   const pa = await ctxA.newPage(), pb = await ctxB.newPage();
   for (const p of [pa, pb]) { p.on("pageerror", (e) => errors.push(String(e))); p.on("dialog", (d) => d.accept()); }
   try {
-    // 1. A 登入、建共用帳、邀請 B（viewer）
+    // 1. A 登入、建家庭帳、邀請 B（viewer）
     await pa.goto(BASE);
     await login(pa, A);
     check("A 登入成功", (await text(pa, "#who")) === A, await text(pa, "#who"));
@@ -92,8 +92,8 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     // 2. B 開邀請連結、登入後自動加入、只能看
     await pb.goto(link);
     await login(pb, B);
-    await toast(pb, "已加入共用帳");
-    check("B 開連結登入後加入共用帳", true);
+    await toast(pb, "已加入家庭帳");
+    check("B 開連結登入後加入家庭帳", true);
     await openLedger(pb);
     check("B 角色是「只能看」", (await text(pb, "#dRole")) === "只能看", await text(pb, "#dRole"));
     check("viewer 看不到記帳區", !(await pb.locator("#entryBox").isVisible()));
