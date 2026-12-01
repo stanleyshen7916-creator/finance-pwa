@@ -238,16 +238,16 @@ async function loadMonth() {
   const exp = sum.filter(r => r.kind === 'expense').reduce((a, r) => a + Number(r.total), 0);
   const inc = sum.filter(r => r.kind === 'income').reduce((a, r) => a + Number(r.total), 0);
   $('sumExp').textContent = money(exp); $('sumInc').textContent = money(inc); $('sumNet').textContent = money(inc - exp);
-  const catOf = id => cats.find(x => x.id === id);
-  const row = t => { const c = catOf(t.category_id);
-    return `<li class="tx"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div>${esc(c?.name || '未分類')}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
+  $('txList').innerHTML = txs.map(t => txRow(t)).join('') || '<li class="empty">這個月還沒有帳目</li>';
+  $('recent').innerHTML = txs.slice(0, 5).map(t => txRow(t)).join('') || '<li class="empty">記第一筆吧 ✨</li>';
+}
+// 一筆帳目的列表項目（明細、最近記錄、分析頁的分類明細共用）；分析頁只看不刪，所以不帶刪除鈕
+function txRow(t, withDel = true) {
+  const c = cats.find(x => x.id === t.category_id);
+  return `<li class="tx"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div>${esc(c?.name || '未分類')}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
       <div class="muted">${t.occurred_on.slice(5).replace('-', '/')}　${esc(t.merchant || t.note || '')}${t.source === 'csv' ? '（發票）' : t.source === 'card' ? `（💳${esc(t.holder || '信用卡')}）` : ''}</div></span>
       <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b>
-      ${current.canWrite ? `<button data-del="${t.id}" title="刪除">✕</button>` : ''}</li>`; };
-  $('txList').innerHTML = txs.map(row).join('') || '<li class="empty">這個月還沒有帳目</li>';
-  $('recent').innerHTML = txs.slice(0, 5).map(row).join('') || '<li class="empty">記第一筆吧 ✨</li>';
-  $('report').innerHTML = sum.length ? sum.map(r => `<li class="row"><span style="flex:1">${esc(r.icon || '❔')} ${esc(r.category)} <span class="muted">${r.tx_count} 筆</span></span>
-      <b class="${r.kind === 'expense' ? 'neg' : 'pos'}">${money(r.total)}</b></li>`).join('') : '<li class="empty">這個月還沒有帳目</li>';
+      ${withDel && current.canWrite ? `<button data-del="${t.id}" title="刪除">✕</button>` : ''}</li>`;
 }
 const onDel = async e => {
   const id = e.target.dataset.del; if (!id || !confirm('刪除這筆帳？')) return;
@@ -261,11 +261,15 @@ async function loadCharts() {
   await loadMonth();
   const exp = monthSum.filter(r => r.kind === 'expense'); const total = exp.reduce((a, r) => a + Number(r.total), 0);
   const R = 52, C = 2 * Math.PI * R; let off = 0;
+  const key = r => r.category_id || 'none';   // 未分類支出的 category_id 是 null
   const arcs = exp.map((r, i) => { const len = total ? Number(r.total) / total * C : 0;
-    const s = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`; off += len; return s; }).join('');
+    const s = `<circle data-cat="${key(r)}" r="${R}" cx="70" cy="70" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)" style="cursor:pointer"/>`; off += len; return s; }).join('');
   $('donut').innerHTML = `<svg width="140" height="140" viewBox="0 0 140 140"><circle r="${R}" cx="70" cy="70" fill="none" stroke="#f1f5f9" stroke-width="22"/>${arcs}
     <text x="70" y="66" text-anchor="middle" font-size="12" fill="#64748b">支出</text><text x="70" y="86" text-anchor="middle" font-size="17" font-weight="800" fill="#1e293b">${money(total)}</text></svg>`;
-  $('legend').innerHTML = exp.length ? exp.map((r, i) => `<li><i class="dot" style="background:${COLORS[i % COLORS.length]}"></i><span style="flex:1">${esc(r.icon || '')} ${esc(r.category)}</span><span class="muted">${total ? Math.round(Number(r.total) / total * 100) : 0}%</span></li>`).join('') : '<li class="muted">本月沒有支出</li>';
+  // 圖例：百分比後面加金額；點一下展開該分類本月的每一筆，再點一下收合（12/1 Stanley 要求）
+  if (openCat && !exp.some(r => key(r) === openCat)) openCat = null;   // 換月份後這個分類沒有帳目就收合
+  $('legend').innerHTML = exp.length ? exp.map((r, i) => `<li data-cat="${key(r)}" class="${key(r) === openCat ? 'sel' : ''}"><i class="dot" style="background:${COLORS[i % COLORS.length]}"></i><span class="lname">${esc(r.icon || '')} ${esc(r.category)}</span><span class="muted">${total ? Math.round(Number(r.total) / total * 100) : 0}%</span><b class="lamt">${money(r.total)}</b><span class="chev">${key(r) === openCat ? '▾' : '›'}</span></li>`).join('') : '<li class="muted">本月沒有支出</li>';
+  renderCatDetail(exp);
   const hs = {}; monthTx.filter(t => t.source === 'card' && t.amount < 0).forEach(t => hs[t.holder || '未標示'] = (hs[t.holder || '未標示'] || 0) - t.amount);
   $('byHolder').innerHTML = Object.keys(hs).length ? Object.entries(hs).map(([h, v]) => `<li class="row"><span style="flex:1">💳 ${esc(h)}</span><b class="neg">${money(v)}</b></li>`).join('')
     : '<li class="muted">本月還沒有信用卡帳單匯入</li>';
@@ -278,6 +282,24 @@ async function loadCharts() {
       <rect x="${x + 1}" y="${H - hi}" width="${bw}" height="${hi}" rx="4" fill="#10b981"><title>${m} 月收入 ${money(t.income)}</title></rect>
       <text x="${x}" y="${H + 17}" text-anchor="middle" font-size="12" fill="#64748b">${m}月</text>`; }).join('') + '</svg>';
 }
+
+// 分析頁：點分類（圖例或圓餅）展開本月該分類的每一筆；再點一次收合。只看不刪，資料用已載入的 monthTx，不另外查資料庫
+let openCat = null, chartExp = [];
+function renderCatDetail(exp = chartExp) {
+  chartExp = exp;
+  document.querySelectorAll('#legend li[data-cat]').forEach(li => {
+    const on = li.dataset.cat === openCat; li.classList.toggle('sel', on); li.querySelector('.chev').textContent = on ? '▾' : '›';
+  });
+  const box = $('catDetail');
+  if (!openCat) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const r = exp.find(x => (x.category_id || 'none') === openCat);
+  const list = monthTx.filter(t => t.amount < 0 && (openCat === 'none' ? !t.category_id : t.category_id === openCat));
+  box.innerHTML = `<div class="row cat-head"><strong style="flex:1">${esc(r?.icon || '')} ${esc(r?.category || '')} 明細　<span class="muted">${list.length} 筆</span></strong><b class="neg">${money(r?.total || 0)}</b></div>
+    <ul>${list.map(t => txRow(t, false)).join('') || '<li class="empty">這個月沒有這個分類的帳目</li>'}</ul>`;
+  box.classList.remove('hidden');
+}
+const toggleCat = e => { const el = e.target.closest('[data-cat]'); if (!el) return; openCat = openCat === el.dataset.cat ? null : el.dataset.cat; renderCatDetail(); };
+$('legend').onclick = toggleCat; $('donut').onclick = toggleCat;
 
 // ===== 匯入紀錄＋手動 CSV =====
 async function loadImports() {

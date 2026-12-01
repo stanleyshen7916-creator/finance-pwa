@@ -149,6 +149,16 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     await pa.waitForFunction(() => document.querySelectorAll("#trend svg text").length === 6, null, { timeout: 20000 }).catch(() => {});
     check("分析頁：近 6 個月長條 6 個月份", (await pa.locator("#trend svg text").count()) === 6);
     check("分析頁：圓餅中央支出 1,492", (await text(pa, "#donut")).includes("1,492"), await text(pa, "#donut"));
+    // 12/1 Stanley 要求：圖例加金額、拿掉「分類明細」卡片、點分類展開該分類每一筆
+    const food = pa.locator('#legend li:has-text("餐飲")');
+    check("分析頁：圖例「餐飲」顯示金額 395", ((await food.locator(".lamt").textContent()) || "").trim() === "395", await food.textContent());
+    check("分析頁：已移除「分類明細」卡片", (await pa.locator("#report").count()) === 0);
+    await food.click();
+    await pa.waitForSelector("#catDetail:not(.hidden)", { timeout: 10000 });
+    check("分析頁：點「餐飲」展開 3 筆明細", (await pa.locator("#catDetail li.tx").count()) === 3, await text(pa, "#catDetail"));
+    await pa.screenshot({ path: path.join(OUT, "04c-A-分類明細.png"), fullPage: true });
+    await food.click();
+    check("分析頁：再點一次收合", await pa.locator("#catDetail").isHidden());
     await pa.screenshot({ path: path.join(OUT, "04b-A-分析.png"), fullPage: true });
     await tab(pa, "tabBook");
 
