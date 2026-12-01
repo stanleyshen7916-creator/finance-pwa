@@ -1,23 +1,25 @@
-// 本機畫面測試（不連正式資料庫）：用 Playwright 攔截所有 Supabase 請求、回傳假資料，驗證「修改帳目」。
+// 本機畫面測試（不連正式資料庫）：用 Playwright 攔截所有 Supabase 請求、回傳假資料，驗證 v3 操作（記一筆、修改、刪除、待確認、搜尋、篩選、版本）。
 // 用法：node dev/ui-mock-test.js   （需要 Playwright；可設 PLAYWRIGHT_PATH）。會自己開一個本機靜態伺服器。
+//   UI_MOBILE=1：手機模擬（iPhone 13 尺寸、點擊改成觸控 tap）；UI_ENGINE=webkit：用 WebKit（需另裝）。
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path');
 const pw = require(process.env.PLAYWRIGHT_PATH || 'playwright');
-const ENGINE = process.env.UI_ENGINE || 'chromium';   // UI_ENGINE=webkit 用 iPhone 模擬（點擊改成觸控 tap）
+const ENGINE = process.env.UI_ENGINE || 'chromium';
 const MOBILE = ENGINE === 'webkit' || process.env.UI_MOBILE === '1';
 const ROOT = path.join(__dirname, '..');
-const cfg = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
-const SUPA = cfg.match(/https:\/\/([a-z0-9]+)\.supabase\.co/);
-const REF = SUPA[1];
-const T = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const REF = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').match(/https:\/\/([a-z0-9]+)\.supabase\.co/)[1];
+const T = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const LEDGER = 'L1', CAT_FOOD = 'C1', CAT_SHOP = 'C2', CAT_SALARY = 'C3';
-const month = new Date(); const ym = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = ymd(new Date()), yest = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return ymd(d); })();
 let tx = [
-  { id: 'T1', amount: -120, occurred_on: `${ym}-01`, note: '午餐', merchant: null, source: 'manual', category_id: CAT_FOOD, needs_review: false, bank: null },
-  { id: 'T2', amount: -850, occurred_on: `${ym}-01`, note: '測試商店X', merchant: '測試商店X', source: 'card', category_id: null, needs_review: true, bank: '測試銀行' },
+  { id: 'T1', amount: -120, occurred_on: today, note: '午餐', merchant: null, source: 'manual', category_id: CAT_FOOD, needs_review: false, bank: null },
+  { id: 'T2', amount: -850, occurred_on: today, note: '測試商店X', merchant: '測試商店X', source: 'card', category_id: null, needs_review: true, bank: '測試銀行' },
+  { id: 'T3', amount: 30000, occurred_on: today, note: '薪水', merchant: null, source: 'manual', category_id: CAT_SALARY, needs_review: false, bank: null },
 ];
-const patches = [], rules = [];
-let passed = 0, failed = 0;
+const patches = [], inserts = [], rules = [];
+let passed = 0, failed = 0, seq = 0;
 const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  實際：' + JSON.stringify(got))); };
 
 (async () => {
@@ -38,12 +40,17 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p === '/rest/v1/ledgers') return json([{ id: LEDGER, name: '我的記帳' }]);
     if (p === '/rest/v1/categories') return json([{ id: CAT_FOOD, name: '餐飲', kind: 'expense', icon: '🍜', sort: 1 }, { id: CAT_SHOP, name: '購物', kind: 'expense', icon: '🛍️', sort: 3 }, { id: CAT_SALARY, name: '薪資', kind: 'income', icon: '💰', sort: 1 }]);
     if (p === '/rest/v1/keyword_rules') { if (m === 'POST') { rules.push(JSON.parse(req.postData())); return json([]); } return json([]); }
-    if (p === '/rest/v1/rpc/monthly_summary') return json([]);
-    if (p === '/rest/v1/rpc/monthly_trend') return json([]);
+    if (p.startsWith('/rest/v1/rpc/')) return json([]);
     if (p === '/rest/v1/transactions') {
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
       if (m === 'PATCH') { const b = JSON.parse(req.postData()); patches.push({ id, ...b }); tx = tx.map(t => t.id === id ? { ...t, ...b } : t); return json([]); }
       if (m === 'DELETE') { tx = tx.filter(t => t.id !== id); return json([]); }
+      if (m === 'POST') { const b = JSON.parse(req.postData()); const rows = Array.isArray(b) ? b : [b]; rows.forEach(r => { inserts.push(r); tx.unshift({ id: 'N' + (++seq), merchant: null, source: 'manual', needs_review: false, bank: null, ...r }); }); return json([]); }
+      if (u.searchParams.get('needs_review') === 'eq.true') {
+        const rv = tx.filter(t => t.needs_review);
+        if (m === 'HEAD') return route.fulfill({ status: 200, headers: { 'content-range': '0-0/' + rv.length, 'access-control-expose-headers': 'content-range', 'content-type': 'application/json' }, body: '' });
+        return json(rv);
+      }
       const from = (u.searchParams.getAll('occurred_on').find(x => x.startsWith('gte.')) || 'gte.0000').slice(4);
       const to = (u.searchParams.getAll('occurred_on').find(x => x.startsWith('lt.')) || 'lt.9999').slice(3);
       return json(tx.filter(t => t.occurred_on >= from && t.occurred_on < to));
@@ -53,68 +60,95 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
   });
   const page = await ctx.newPage(); const errors = [];
   if (MOBILE) { const click = page.click.bind(page); page.click = (sel, o) => page.tap(sel, o).catch(() => click(sel, o)); }   // 手機：用觸控 tap
-  if (process.env.DEBUG_UI) { page.on("console", m => console.log("[console]", m.type(), m.text().slice(0, 200))); page.on("request", r => { if (!r.url().startsWith(base)) console.log("[req]", r.method(), r.url().slice(0, 120)); }); }
+  if (process.env.DEBUG_UI) page.on('console', m => console.log('[console]', m.type(), m.text().slice(0, 200)));
   page.on('pageerror', e => errors.push(String(e))); page.on('dialog', d => d.accept());
+  const closed = () => page.waitForSelector('#editDlg:not([open])', { state: 'attached' });
+  const catOn = () => page.evaluate(() => document.querySelector('#edCats button.on')?.dataset.cat);
   try {
     await page.goto(base);
     await page.waitForSelector('#recent li.tx', { timeout: 20000 });
-    check('明細列出 2 筆', (await page.locator('#recent li.tx').count()) === 2);
-    // 1. 點手動記的一筆 → 視窗帶入原本的值 → 改金額、說明、日期（移到上個月）
-    await page.click('#recent li.tx[data-id="T1"] .t');
-    await page.waitForSelector('#editDlg[open]');
-    check('視窗帶入金額 120', (await page.inputValue('#edAmt')) === '120', await page.inputValue('#edAmt'));
-    check('視窗帶入說明「午餐」', (await page.inputValue('#edText')) === '午餐');
-    check('視窗帶入分類「餐飲」', (await page.inputValue('#edCat')) === CAT_FOOD);
-    check('視窗預設是支出', await page.locator('#edExp.on').count() === 1);
-    await page.fill('#edAmt', '135'); await page.fill('#edText', '午餐便當');
-    await page.click('#edSave');
-    await page.waitForSelector('#editDlg:not([open])', { state: 'attached' });
+    // 1. 首頁
+    check('首頁最近記錄 3 筆', (await page.locator('#recent li.tx').count()) === 3);
+    check('帳目列標題是「說明」不是分類（午餐）', (await page.textContent('#recent li.tx[data-id="T1"] .tt')).trim() === '午餐');
+    check('有待確認時首頁出現提示（1 筆）', await page.locator('#reviewBar').isVisible() && (await page.textContent('#reviewN')) === '1');
+    check('首頁沒有刪除 ✕（刪除改在修改視窗內）', (await page.locator('#recent [data-del]').count()) === 0);
+    // 2. 修改手動帳目
+    await page.click('#recent li.tx[data-id="T1"] .t'); await page.waitForSelector('#editDlg[open]');
+    check('修改視窗：標題、金額 120、說明、分類餐飲、支出', (await page.textContent('#edTitle')).includes('修改') && (await page.inputValue('#edAmt')) === '120'
+      && (await page.inputValue('#edText')) === '午餐' && (await catOn()) === CAT_FOOD && (await page.locator('#edExp.on').count()) === 1);
+    check('修改視窗有刪除鈕', await page.locator('#edDel').isVisible());
+    await page.fill('#edAmt', '135'); await page.fill('#edText', '午餐便當'); await page.click('#edSave'); await closed();
     const p1 = patches.find(x => x.id === 'T1');
     check('存檔送出 amount=-135、note=午餐便當、needs_review=false', p1 && p1.amount === -135 && p1.note === '午餐便當' && p1.needs_review === false && !('merchant' in p1), p1);
     check('手動帳目改分類不會建立關鍵字規則', rules.length === 0, rules);
     await page.waitForFunction(() => document.getElementById('recent').textContent.includes('午餐便當'));
-    check('列表更新為新說明與金額', (await page.locator('#recent li.tx[data-id="T1"]').textContent()).includes('135'));
-    // 2. 點信用卡那筆（待確認）→ 選分類「購物」→ 存檔：解除待確認、改的是商店名稱、記住關鍵字
-    await page.click('#recent li.tx[data-id="T2"] .t');
-    await page.waitForSelector('#editDlg[open]');
+    // 3. 待確認：首頁提示 → 明細只列待確認 → 點分類格「購物」存檔
+    await page.click('#reviewBar'); await page.waitForSelector('#tabList:not(.hidden)');
+    await page.waitForFunction(() => document.querySelector('#lFilt button.on')?.dataset.f === 'review' && document.querySelectorAll('#txList li.tx').length === 1, null, { timeout: 5000 }).catch(() => {});
+    check('點提示後切到明細並篩選「待確認」', (await page.locator('#lFilt button.on').getAttribute('data-f')) === 'review' && (await page.locator('#txList li.tx').count()) === 1);
+    await page.click('#txList li.tx[data-id="T2"] .t'); await page.waitForSelector('#editDlg[open]');
     check('信用卡帳目顯示來源與銀行', (await page.textContent('#edSrc')).includes('測試銀行'));
-    await page.selectOption('#edCat', CAT_SHOP);
-    await page.click('#edSave');
-    await page.waitForSelector('#editDlg:not([open])', { state: 'attached' });
+    await page.click(`#edCats button[data-cat="${CAT_SHOP}"]`);
+    check('點分類格後「購物」變成選取', (await catOn()) === CAT_SHOP);
+    await page.click('#edSave'); await closed();
     const p2 = patches.find(x => x.id === 'T2');
     check('信用卡帳目：category=購物、needs_review=false、改 merchant 不改 note', p2 && p2.category_id === CAT_SHOP && p2.needs_review === false && p2.merchant === '測試商店X' && !('note' in p2), p2);
     check('信用卡帳目改分類 → 記住關鍵字「測試商店X」＝購物', rules.length === 1 && rules[0].keyword === '測試商店X' && rules[0].category_id === CAT_SHOP, rules);
-    await page.waitForFunction(() => !document.querySelector('#recent li.tx[data-id="T2"] .warn'));
-    check('「待確認」標籤消失', (await page.locator('#recent li.tx[data-id="T2"] .warn').count()) === 0);
-    // 3. 改成收入：分類清單換成收入分類
-    await page.click('#recent li.tx[data-id="T1"] .t'); await page.waitForSelector('#editDlg[open]');
+    await page.waitForFunction(() => !document.querySelector('#txList li.tx[data-id="T2"]'));
+    check('處理完後待確認清單變空、首頁提示消失', (await page.textContent('#txList')).includes('沒有待確認') && await page.locator('#reviewBar').isHidden());
+    // 4. 明細：篩選與搜尋
+    await page.click('#lFilt button[data-f="all"]');
+    check('明細依日期分組（有日期標題）', (await page.locator('#txList li.dayhead').count()) >= 1);
+    await page.click('#lFilt button[data-f="income"]');
+    check('篩選「收入」只剩薪水', (await page.locator('#txList li.tx').count()) === 1 && (await page.textContent('#txList')).includes('薪水'));
+    await page.click('#lFilt button[data-f="all"]'); await page.fill('#lq', '便當');
+    check('搜尋「便當」只剩午餐便當', (await page.locator('#txList li.tx').count()) === 1 && (await page.textContent('#txList')).includes('午餐便當'));
+    await page.fill('#lq', '');
+    // 5. 記一筆（右下角 ＋）：金額必填、分類格、昨天、說明
+    check('明細頁有右下角 ＋', await page.locator('#fab').isVisible());
+    await page.click('#fab'); await page.waitForSelector('#editDlg[open]');
+    check('記一筆：標題、沒有刪除鈕、預設今天、預設未分類', (await page.textContent('#edTitle')).includes('記一筆') && await page.locator('#edDel').isHidden()
+      && (await page.inputValue('#edDate')) === today && (await page.locator('#edDates button.on').textContent()) === '今天' && (await catOn()) === '');
+    await page.click('#edSave');
+    check('金額空白不能存、視窗不關', (await page.locator('#editDlg[open]').count()) === 1 && inserts.length === 0);
+    await page.fill('#edAmt', '250'); await page.click(`#edCats button[data-cat="${CAT_FOOD}"]`); await page.click('#edDates button[data-d="-1"]'); await page.fill('#edText', '晚餐');
+    check('點「昨天」日期變成昨天', (await page.inputValue('#edDate')) === yest);
+    await page.click('#edSave'); await closed();
+    const ins = inserts[0] || {};
+    check('新增送出 amount=-250、昨天、餐飲、晚餐', ins.amount === -250 && ins.occurred_on === yest && ins.category_id === CAT_FOOD && ins.note === '晚餐' && ins.ledger_id === LEDGER, ins);
+    if (yest.slice(0, 7) !== today.slice(0, 7)) {   // 今天是 1 號：昨天在上個月，新記的一筆應自動切到上個月，才看得到
+      const want = `${+yest.slice(0, 4)} 年 ${+yest.slice(5, 7)} 月`;
+      await page.waitForFunction(w => document.getElementById('lLabel').textContent === w, want, { timeout: 5000 }).catch(() => {});
+      check('記在上個月的一筆：自動切到上個月', (await page.textContent('#lLabel')) === want, await page.textContent('#lLabel'));
+      await page.click('#lNext'); await page.waitForFunction(() => document.querySelector('#txList li.tx[data-id="T1"]'), null, { timeout: 5000 });
+    }
+    // 6. 首頁「用表單輸入」→ 切收入：分類格只剩收入分類
+    await page.click('nav button[data-tab="tabHome"]'); await page.click('#btnManual'); await page.waitForSelector('#editDlg[open]');
     await page.click('#edInc');
-    check('切到收入後分類只剩收入分類', await page.evaluate(() => [...document.querySelectorAll('#edCat option')].map(o => o.textContent).join('|')) === '❔ 未分類|💰 薪資');
-    // 4. 金額 0 不能存
-    await page.fill('#edAmt', '0'); await page.click('#edSave');
-    check('金額 0 不送出、視窗不關', (await page.locator('#editDlg[open]').count()) === 1 && patches.filter(x => x.id === 'T1').length === 1);
-    // 5. 視窗裡刪除
-    await page.click('#edDel'); await page.waitForSelector('#editDlg:not([open])', { state: 'attached' });
+    check('切到收入後分類格只剩薪資＋未分類', await page.evaluate(() => [...document.querySelectorAll('#edCats button')].map(b => b.textContent.trim()).join('|')) === '💰薪資|❔未分類');
+    await page.click('#edClose'); await closed();
+    // 7. 修改視窗裡刪除
+    await page.click('#recent li.tx[data-id="T1"] .t'); await page.waitForSelector('#editDlg[open]');
+    await page.click('#edDel'); await closed();
     await page.waitForFunction(() => !document.querySelector('#recent li.tx[data-id="T1"]'));
-    check('視窗裡刪除後列表少一筆', (await page.locator('#recent li.tx').count()) === 1);
-    // 6. 列表的 ✕ 仍是刪除、不會打開視窗
-    await page.click('#recent li.tx[data-id="T2"] button[data-del]');
-    await page.waitForFunction(() => !document.querySelector('#recent li.tx[data-id="T2"]'));
-    check('點 ✕ 直接刪除、不開視窗', (await page.locator('#editDlg[open]').count()) === 0);
-    // 7. 版本一致、有新版時頂端提示
+    check('修改視窗裡刪除後列表少一筆', !tx.some(t => t.id === 'T1'));
+    // 8. 版本一致、有新版時頂端提示
     const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);
     const vs = { 'version.json': ver, 'app.js APP_VERSION': (R('app.js').match(/APP_VERSION = '(v\d+)'/) || [])[1], 'sw.js': 'v' + (R('sw.js').match(/fin-shell-v(\d+)/) || [])[1] };
     const qs = [...R('index.html').matchAll(/\?v=(\d+)/g), ...R('app.js').matchAll(/\?v=(\d+)/g), ...R('sw.js').matchAll(/\?v=(\d+)/g)].map(m => m[1]);
     check('版本一致（version.json／APP_VERSION／sw.js／所有 ?v=）', Object.values(vs).every(v => v === ver) && qs.length >= 8 && qs.every(q => q === num), { vs, qs });
     await page.click('nav button[data-tab="tabBook"]');
-    check('「我的」分頁顯示版本號', (await page.textContent('#appVer')) === ver, await page.textContent('#appVer'));
+    check('「我的」分頁顯示版本號與遮罩後的帳號', (await page.textContent('#appVer')) === ver && (await page.textContent('#who')) === '0912•••678', [await page.textContent('#appVer'), await page.textContent('#who')]);
     check('同版本時不顯示更新提示', await page.locator('#updBar').isHidden());
     await page.route('**/version.json*', r => r.fulfill({ contentType: 'application/json', body: '{"version":"v999"}' }));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForSelector('#updBar:not(.hidden)', { timeout: 5000 }).catch(() => {});
     check('伺服器有新版時頂端出現「立即更新」', await page.locator('#updBar').isVisible());
     check('頁面沒有 JS 錯誤', errors.length === 0, errors);
-  } catch (e) { failed++; console.log('FAIL 中斷：' + String(e.message || e).split('\n')[0] + '｜訊息：' + (await page.textContent('#msg').catch(() => '')) + '｜錯誤：' + errors.join(' | ')); await page.screenshot({ path: path.join(__dirname, 'e2e', 'out', 'ui-mock-中斷.png') }).catch(() => {}); }
-  finally { await browser.close(); srv.close(); console.log(`\n${passed} pass / ${failed} fail`); process.exitCode = failed ? 1 : 0; }
+  } catch (e) {
+    failed++;
+    console.log('FAIL 中斷：' + String(e.message || e).split('\n')[0] + '｜訊息：' + (await page.textContent('#msg').catch(() => '')) + '｜錯誤：' + errors.join(' | '));
+    await page.screenshot({ path: path.join(__dirname, 'e2e', 'out', 'ui-mock-中斷.png') }).catch(() => {});
+  } finally { await browser.close(); srv.close(); console.log(`\n${passed} pass / ${failed} fail`); process.exitCode = failed ? 1 : 0; }
 })();

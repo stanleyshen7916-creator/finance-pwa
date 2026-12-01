@@ -74,16 +74,28 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     await pa.click("#nlSave");
     await toast(pa, "已儲存");
     await pa.waitForFunction(() => document.getElementById("txList").textContent.includes("E2E午餐"));
-    await pa.click("#entryBox summary");
-    await pa.click("#kInc");
-    await pa.fill("#eAmt", "50000");
-    await pa.fill("#eDate", DAY);
-    await pa.fill("#eNote", "E2E 薪資");
-    await pa.click("#btnAdd");
-    await toast(pa, "已儲存");
+    // v3：表單輸入改成底部視窗（分類格＋日期）
+    await pa.click("#btnManual");
+    await pa.waitForSelector("#editDlg[open]");
+    check("預設分類含老婆零用錢、兒子餐費、兒子零用錢", await pa.evaluate(() => ["老婆零用錢", "兒子餐費", "兒子零用錢"].every(n => [...document.querySelectorAll("#edCats button")].some(o => o.textContent.includes(n)))));
+    await pa.click("#edInc");
+    await pa.fill("#edAmt", "50000");
+    await pa.fill("#edDate", DAY); await pa.dispatchEvent("#edDate", "change");
+    await pa.locator("#edCats button", { hasText: "薪資" }).click();
+    await pa.fill("#edText", "E2E 薪資");
+    await pa.click("#edSave");
+    await toast(pa, "已記下");
     await pa.waitForFunction(() => document.getElementById("txList").textContent.includes("E2E 薪資"));
-    await pa.click("#kExp");
-    check("預設分類含老婆零用錢、兒子餐費、兒子零用錢", await pa.evaluate(() => ["老婆零用錢", "兒子餐費", "兒子零用錢"].every(n => [...document.querySelectorAll("#eCat option")].some(o => o.textContent.includes(n)))));
+    // 修改：點剛記的午餐，金額 120 → 125 再改回 120（驗證修改流程，不影響後面的數字）
+    await pa.locator('#recent li.tx', { hasText: "E2E午餐" }).click();
+    await pa.waitForSelector("#editDlg[open]");
+    await pa.fill("#edAmt", "125"); await pa.click("#edSave"); await toast(pa, "已修改");
+    await pa.waitForFunction(() => document.getElementById("recent").textContent.includes("125"));
+    await pa.locator('#recent li.tx', { hasText: "E2E午餐" }).click();
+    await pa.waitForSelector("#editDlg[open]");
+    check("修改視窗帶入改過的金額 125", (await pa.inputValue("#edAmt")) === "125", await pa.inputValue("#edAmt"));
+    await pa.fill("#edAmt", "120"); await pa.click("#edSave"); await toast(pa, "已修改");
+    await pa.waitForFunction(() => !document.getElementById("recent").textContent.includes("125"));
     check("月報月份為 2026 年 11 月", (await text(pa, "#mLabel")) === "2026 年 11 月", await text(pa, "#mLabel"));
     check("月報支出 120", (await text(pa, "#sumExp")) === "120", await text(pa, "#sumExp"));
     check("月報收入 50,000", (await text(pa, "#sumInc")) === "50,000", await text(pa, "#sumInc"));

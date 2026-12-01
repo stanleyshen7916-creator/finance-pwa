@@ -5,62 +5,94 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="記帳">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
 <style>
-:root{--bg:#f4f6fb;--card:#fff;--ink:#1e293b;--mute:#64748b;--line:#e2e8f0;--pri:#6366f1;--pri2:#06b6d4;--exp:#f43f5e;--inc:#10b981;--r:18px}
+:root{--bg:#f4f6fb;--card:#fff;--ink:#1e293b;--mute:#64748b;--line:#e2e8f0;--pri:#6366f1;--pri2:#06b6d4;--exp:#f43f5e;--inc:#10b981;--warn:#b45309;--r:18px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font:16px/1.5 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink)}
-main{max-width:520px;margin:auto;padding:12px 14px calc(96px + env(safe-area-inset-bottom))}
-h2{font-size:17px;margin:4px 0 10px}.hidden{display:none!important}
+main{max-width:520px;margin:auto;padding:10px 14px calc(100px + env(safe-area-inset-bottom))}
+h2{font-size:17px;margin:2px 0 10px}.hidden{display:none!important}
 .card{background:var(--card);border-radius:var(--r);padding:16px;margin:12px 0;box-shadow:0 4px 18px rgba(15,23,42,.06)}
+.card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}.card-h h2{margin:0}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 input,select,button,textarea{font:inherit;color:inherit;border-radius:12px}
 input,select,textarea{padding:12px 14px;border:1.5px solid var(--line);background:#f8fafc;min-width:0}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);background:#fff}
 input{flex:1}button{padding:12px 16px;border:0;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;font-weight:600;cursor:pointer;transition:transform .1s}
-button:active{transform:scale(.96)}button:disabled{opacity:.4}button.ghost{background:#eef2ff;color:var(--pri)}button.danger{background:#fff1f2;color:var(--exp)}button.link{background:none;color:var(--pri);padding:8px}
+button:active{transform:scale(.96)}button:disabled{opacity:.4}button.ghost{background:#eef2ff;color:var(--pri)}button.danger{background:#fff1f2;color:var(--exp)}button.link{background:none;color:var(--pri);padding:6px 4px}
 .muted{color:var(--mute);font-size:14px}.neg{color:var(--exp)}.pos{color:var(--inc)}
-.tag{font-size:12px;padding:3px 10px;border-radius:99px;background:#eef2ff;color:var(--pri);font-weight:600}.tag.warn{background:#fef3c7;color:#b45309}
+.tag{font-size:12px;padding:2px 9px;border-radius:99px;background:#eef2ff;color:var(--pri);font-weight:600;white-space:nowrap}.tag.warn{background:#fef3c7;color:var(--warn)}.tag.ok{background:#dcfce7;color:#15803d}.tag.bad{background:#ffe4e6;color:#be123c}
 li{list-style:none;padding:10px 0;border-bottom:1px solid var(--line)}li:last-child{border-bottom:0}ul{padding:0;margin:0}
-#msg{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:99px;display:none;max-width:90%;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+#msg{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:99px;display:none;max-width:90%;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.2);text-align:center}
+.empty{text-align:center;color:var(--mute);padding:18px 0}
 /* 登入 */
-#auth{min-height:100vh;margin:-12px -14px;padding:0 20px;background:linear-gradient(160deg,#818cf8 0%,#22d3ee 55%,#f4f6fb 55.2%);display:flex;flex-direction:column;justify-content:center}
+#auth{min-height:100vh;margin:-10px -14px;padding:0 20px;background:linear-gradient(160deg,#818cf8 0%,#22d3ee 55%,#f4f6fb 55.2%);display:flex;flex-direction:column;justify-content:center}
 #auth .hero{color:#fff;text-align:center;margin-bottom:22px}#auth .hero .logo{font-size:56px;line-height:1;filter:drop-shadow(0 6px 12px rgba(0,0,0,.15))}
 #auth .hero h1{margin:10px 0 2px;font-size:30px;letter-spacing:2px}#auth .card{padding:22px}#auth input{width:100%;font-size:18px;padding:15px 16px}
-#auth .big{width:100%;font-size:18px;padding:15px;margin-top:6px}
+#auth .big{width:100%;font-size:18px;padding:15px;margin-top:10px}
 /* 頂部 */
-.top{display:flex;align-items:center;gap:10px;padding:6px 2px}.top .hi{flex:1;font-weight:700;font-size:20px}.top select{padding:8px 12px;border-radius:99px;font-weight:600;background:#fff}
+.top{display:flex;align-items:baseline;gap:10px;padding:4px 2px}.top .hi{flex:1;font-weight:800;font-size:22px}
 /* 月份摘要 */
-.hero-card{background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;border-radius:22px;padding:18px;margin:10px 0;box-shadow:0 10px 30px rgba(99,102,241,.35)}
-.hero-card .mnav{display:flex;align-items:center}.hero-card .mnav button{background:rgba(255,255,255,.2);padding:6px 14px}.hero-card .mnav strong{flex:1;text-align:center;font-size:17px}
-.hero-card .net{font-size:34px;font-weight:800;text-align:center;margin:8px 0 2px}.hero-card .sub{display:flex;justify-content:space-around;font-size:15px;opacity:.95}
-.hero-card .neg,.hero-card .pos{color:#fff}
-/* 一句話記帳 */
-#nlInput{width:100%;font-size:18px;padding:15px 16px}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.chips button{background:#f1f5f9;color:var(--ink);font-weight:500;padding:7px 12px;font-size:14px;border-radius:99px}
+.hero-card{background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;border-radius:22px;padding:14px 16px 16px;margin:8px 0;box-shadow:0 10px 30px rgba(99,102,241,.35)}
+.mnav{display:flex;align-items:center}.mnav strong{flex:1;text-align:center;font-size:17px}
+.mnav button{background:#eef2ff;color:var(--pri);padding:6px 16px;font-size:18px;line-height:1}.hero-card .mnav button{background:rgba(255,255,255,.22);color:#fff}
+.hero-card .lbl{text-align:center;font-size:14px;opacity:.9;margin-top:8px}
+.hero-card .big{display:block;text-align:center;font-size:38px;font-weight:800;line-height:1.15;color:#fff}
+.hero-card .sub{display:flex;justify-content:center;gap:22px;font-size:15px;margin-top:6px;opacity:.95}.hero-card .sub b{color:#fff}
+/* 待確認提示 */
+#reviewBar{width:100%;display:flex;align-items:center;gap:8px;background:#fffbeb;color:var(--warn);border:1.5px solid #fde68a;text-align:left;padding:12px 14px;margin:4px 0 0}
+#reviewBar span{flex:1}
+/* 記一筆 */
+#nlInput{width:100%;font-size:18px;padding:15px 16px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{background:#f1f5f9;color:var(--ink);font-weight:500;padding:7px 13px;font-size:14px;border-radius:99px}
+.chips button.on{background:var(--pri);color:#fff}
 .pv{display:flex;gap:8px;align-items:center;padding:10px;border-radius:14px;background:#f8fafc;margin-top:8px;animation:pop .2s ease}
-.pv .amt{font-weight:800;font-size:18px;min-width:70px;text-align:right}.pv select{padding:8px;flex:0 1 130px;min-width:110px}
+.pv .lb{flex:1;min-width:0}.pv .lb div:first-child{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv .amt{font-weight:800;font-size:18px;min-width:56px;text-align:right}.pv select{padding:8px;flex:0 1 120px;min-width:100px;font-size:15px}
 @keyframes pop{from{transform:scale(.95);opacity:0}to{transform:none;opacity:1}}
-.seg{display:flex;background:#f1f5f9;border-radius:12px;padding:4px}.seg button{flex:1;background:none;color:var(--mute);padding:8px}.seg button.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.seg{display:flex;background:#f1f5f9;border-radius:12px;padding:4px}.seg button{flex:1;background:none;color:var(--mute);padding:9px}.seg button.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.seg button.on.e{color:var(--exp)}.seg button.on.i{color:var(--inc)}
 details summary{cursor:pointer;color:var(--pri);font-weight:600;list-style:none}details summary::-webkit-details-marker{display:none}
-/* 帳目 */
-.tx{display:flex;align-items:center;gap:10px}.tx .ic{width:40px;height:40px;border-radius:12px;background:#eef2ff;display:grid;place-items:center;font-size:20px;flex:none}
-.tx .t{flex:1;min-width:0}.tx .t .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx b{font-size:16px}.tx button{background:none;color:#cbd5e1;padding:6px}
-/* 圖表 */
-.donut-wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.legend{min-width:230px}.legend li{display:flex;align-items:center;gap:8px;padding:6px 8px;margin:0 -8px;font-size:14px;cursor:pointer;border-radius:10px}.dot{width:10px;height:10px;border-radius:3px;flex:none}
-.legend li.sel{background:#eef2ff}.legend .lname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.legend .lamt{min-width:54px;text-align:right;font-size:14px}.legend .chev{color:var(--mute);width:12px;text-align:center}
-#catDetail{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}#catDetail .cat-head{padding:8px 0}
+/* 帳目列 */
+.tx{display:flex;align-items:center;gap:10px;cursor:pointer;border-radius:12px}.tx:active{background:#f8fafc}
+.tx .ic{width:42px;height:42px;border-radius:12px;background:#eef2ff;display:grid;place-items:center;font-size:21px;flex:none}
+.tx .t{flex:1;min-width:0}.tx .tt{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx .t .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx b{font-size:16px;white-space:nowrap}.tx .chev{color:#cbd5e1;font-size:20px;margin-left:-2px}
+li.dayhead{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);font-weight:700;padding:14px 2px 4px;border-bottom:1px solid var(--line)}
+li.dayhead:first-child{padding-top:4px}
+/* 明細 */
+#lq{width:100%;margin-top:10px}.filt{margin:10px -16px 0;padding:0 16px 2px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.filt::-webkit-scrollbar{display:none}.filt button{padding:6px 13px;flex:none}
+#lSum{margin:10px 2px 0}
+.fab{position:fixed;right:max(16px,calc(50% - 244px));bottom:calc(84px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;font-size:30px;line-height:1;padding:0;box-shadow:0 10px 24px rgba(99,102,241,.45);z-index:15}
+/* 分析 */
+.kpi{display:flex;gap:10px;margin:12px 0 4px}.kpi>div{flex:1;background:#f8fafc;border-radius:14px;padding:10px 12px}.kpi small{display:block;color:var(--mute);font-size:13px}.kpi b{font-size:20px}
+.donut-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}#donut{cursor:pointer}.legend{width:100%}
+.legend li{display:flex;align-items:center;gap:8px;padding:8px;margin:0 -8px;font-size:15px;cursor:pointer;border-radius:10px}.dot{width:10px;height:10px;border-radius:3px;flex:none}
+.legend li.sel{background:#eef2ff}.legend .lname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.legend .lamt{min-width:64px;text-align:right}.legend .chev{color:var(--mute);width:14px;text-align:center}
+#catDetail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}#catDetail .cat-head{padding:8px 0}
+/* 匯入 */
+.upl span{display:block;text-align:center;padding:18px;border:2px dashed #c7d2fe;border-radius:16px;color:var(--pri);font-weight:700;background:#f5f7ff}
+#uploads li .err{font-size:13px;color:var(--exp);margin-top:4px}
 /* 底部分頁 */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:10}
 nav.tabs button{background:none;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 10px;font-size:12px;font-weight:600}
 nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}nav.tabs button.on{color:var(--pri)}nav.tabs button.on span{transform:translateY(-2px) scale(1.12)}
-.empty{text-align:center;color:var(--mute);padding:18px 0}
 #updBar{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:30;background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(15,23,42,.3)}
 #updBar span{flex:1;font-size:15px}#updBar button{padding:8px 14px}
-/* 修改帳目（12/1 Stanley 要求：輸入的紀錄要能修改）*/
-.tx{cursor:pointer}.tx:active{background:#f8fafc}
-dialog#editDlg{border:0;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:520px;margin:auto auto 0;box-shadow:0 -10px 30px rgba(15,23,42,.18)}
+/* 記一筆／修改（同一個底部視窗）*/
+dialog#editDlg{border:0;border-radius:22px 22px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom));width:100%;max-width:520px;max-height:92vh;overflow:auto;margin:auto auto 0;box-shadow:0 -10px 30px rgba(15,23,42,.18)}
 dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
-#editDlg h2{display:flex;align-items:center}#editDlg h2 span{flex:1}#editDlg label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
-#editDlg input,#editDlg select{width:100%}#editDlg .src{font-size:13px;color:var(--mute);margin-top:8px}
+#editDlg .grip{width:40px;height:5px;border-radius:9px;background:#e2e8f0;margin:0 auto 8px}
+#editDlg h2{display:flex;align-items:center;margin-bottom:8px}#editDlg h2 span{flex:1}
+#editDlg label{display:block;font-size:13px;color:var(--mute);margin:10px 0 6px;font-weight:600}
+.amtbox{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:14px;padding:4px 14px;background:#f8fafc;margin-top:10px}
+.amtbox:focus-within{border-color:var(--pri);background:#fff}.amtbox span{font-weight:700;color:var(--mute)}
+#edAmt{border:0;background:none;font-size:30px;font-weight:800;padding:4px 0;width:100%}#edAmt:focus{background:none}
+#edCats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#edCats button{background:#f8fafc;color:var(--ink);border:1.5px solid var(--line);padding:8px 2px;font-size:13px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.2;min-height:56px}
+#edCats button span{font-size:22px}#edCats button.on{border-color:var(--pri);background:#eef2ff;color:var(--pri);font-weight:700}
+.daterow{display:flex;gap:6px;align-items:center}.daterow .chips{margin:0}#edDate{flex:1;min-width:120px;padding:9px 10px}
+#edText{width:100%}#editDlg .src{font-size:13px;color:var(--mute);margin:8px 0 0}
+#editDlg .acts{display:flex;gap:8px;position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));margin:12px -16px calc(-16px - env(safe-area-inset-bottom));padding:10px 16px calc(14px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}#edSave{flex:1;font-size:17px;padding:14px}
 </style></head>
 <body><main>
 
@@ -68,65 +100,68 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <div class="hero"><div class="logo">💰</div><h1>我的記帳</h1><div>一句話就記好一筆</div></div>
   <div class="card">
     <input id="email" type="tel" inputmode="tel" placeholder="手機號碼" autocomplete="username">
-    <input id="pw" type="password" placeholder="密碼（至少 6 碼）" autocomplete="current-password" style="margin-top:10px">
+    <input id="pw" type="password" placeholder="密碼" autocomplete="current-password" style="margin-top:10px">
     <button id="btnLogin" class="big">登入</button>
   </div>
 </section>
 
 <section id="home" class="hidden">
-  <div class="top"><div class="hi">嗨 <span id="who"></span> 👋</div></div>
   <div id="noLedger" class="card empty hidden">找不到帳本，請檢查登入的手機號碼是否正確。</div>
 
   <div id="detail" class="hidden">
-  <!-- 記帳 -->
+  <!-- 記帳（首頁）-->
   <div class="tab" id="tabHome">
+    <div class="top"><div class="hi">我的記帳</div><span class="muted" id="todayLbl"></span></div>
     <div class="hero-card">
-      <div class="mnav"><button id="mPrev">‹</button><strong id="mLabel"></strong><button id="mNext">›</button></div>
-      <div class="net"><span id="sumNet">0</span></div><div class="muted" style="color:#e0e7ff;text-align:center;margin-top:-4px">本月結餘</div>
-      <div class="sub" style="margin-top:10px"><span>支出 <b class="neg" id="sumExp">0</b></span><span>收入 <b class="pos" id="sumInc">0</b></span></div>
+      <div class="mnav"><button id="mPrev" aria-label="上個月">‹</button><strong id="mLabel"></strong><button id="mNext" aria-label="下個月">›</button></div>
+      <div class="lbl">本月支出</div><b class="big" id="sumExp">0</b>
+      <div class="sub"><span>收入 <b id="sumInc">0</b></span><span>結餘 <b id="sumNet">0</b></span></div>
     </div>
+    <button id="reviewBar" class="hidden" type="button">⚠️ <span>有 <b id="reviewN">0</b> 筆待確認分類，點這裡處理</span>›</button>
     <div id="entryBox" class="card">
-      <h2>✍️ 一句話記帳</h2>
-      <input id="nlInput" placeholder="例：買菜 90、昨天加油 1200" enterkeyhint="done" autocomplete="off">
-      <div class="chips" id="nlChips"><button>買菜 </button><button>早餐 </button><button>兒子餐費 </button><button>加油 </button><button>停車 </button></div>
+      <h2>✍️ 記一筆</h2>
+      <input id="nlInput" placeholder="例：午餐 120 停車 40" enterkeyhint="done" autocomplete="off">
+      <div class="chips" id="nlChips"><button>早餐 </button><button>午餐 </button><button>買菜 </button><button>兒子餐費 </button><button>加油 </button></div>
       <div id="nlPreview"></div>
       <button id="nlSave" class="hidden" style="width:100%;margin-top:10px">儲存</button>
-      <p class="muted" style="margin:8px 0 0">可點鍵盤的 🎤 用說的。分類猜錯就改，下次會記住。</p>
-      <details style="margin-top:12px"><summary>詳細輸入 ›</summary>
-        <div class="seg" style="margin-top:10px"><button id="kExp" class="on">支出</button><button id="kInc">收入</button></div>
-        <div class="row" style="margin-top:8px"><input id="eAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="金額"><input id="eDate" type="date" style="flex:0 0 auto"></div>
-        <div class="row" style="margin-top:8px"><select id="eCat" style="flex:1"></select></div>
-        <div class="row" style="margin-top:8px"><input id="eNote" placeholder="備註（可不填）"><button id="btnAdd">儲存</button></div>
-      </details>
+      <p class="muted" style="margin:8px 0 0">一句可以記多筆；分類猜錯就點選改，下次會記住。</p>
+      <button id="btnManual" class="ghost" type="button" style="width:100%;margin-top:10px">＋ 用表單輸入（金額、分類、日期）</button>
     </div>
-    <div class="card"><h2>🕒 最近記錄</h2><ul id="recent"></ul></div>
+    <div class="card"><div class="card-h"><h2>🕒 最近記錄</h2><button class="link" id="btnAll" type="button">全部明細 ›</button></div>
+      <ul id="recent"></ul><p class="muted" style="margin:6px 0 0;text-align:center">點一筆就能修改或刪除</p></div>
+  </div>
+
+  <!-- 明細 -->
+  <div class="tab hidden" id="tabList">
+    <div class="card">
+      <div class="mnav" id="lNav"><button id="lPrev" aria-label="上個月">‹</button><strong id="lLabel"></strong><button id="lNext" aria-label="下個月">›</button></div>
+      <p class="muted hidden" id="lAllNote" style="text-align:center;margin:0">所有月份的待確認帳目</p>
+      <input id="lq" type="search" placeholder="🔍 搜尋說明、商店、分類" autocomplete="off">
+      <div class="chips filt" id="lFilt"><button data-f="all" class="on">全部</button><button data-f="expense">支出</button><button data-f="income">收入</button><button data-f="review">待確認</button><button data-f="card">信用卡</button><button data-f="csv">發票</button></div>
+      <p class="muted" id="lSum"></p>
+      <ul id="txList"></ul>
+    </div>
   </div>
 
   <!-- 分析 -->
   <div class="tab hidden" id="tabChart">
-    <div class="card"><div class="row"><button class="ghost" id="cPrev">‹</button><strong id="cLabel" style="flex:1;text-align:center"></strong><button class="ghost" id="cNext">›</button></div>
-      <h2 style="margin-top:12px">🍩 支出分類</h2><div class="donut-wrap"><div id="donut"></div><ul class="legend" id="legend" style="flex:1"></ul></div>
+    <div class="card"><div class="mnav"><button id="cPrev" aria-label="上個月">‹</button><strong id="cLabel"></strong><button id="cNext" aria-label="下個月">›</button></div>
+      <div class="kpi"><div><small>本月支出</small><b id="kExp">0</b></div><div><small>比上個月</small><b id="kCmp">—</b></div></div>
+      <h2 style="margin-top:14px">🍩 支出分類</h2>
+      <div class="donut-wrap"><div id="donut"></div><ul class="legend" id="legend"></ul></div>
       <p class="muted" style="margin:6px 0 0">點分類可看本月每一筆</p><div id="catDetail" class="hidden"></div></div>
     <div class="card"><h2>📊 近 6 個月</h2><div id="trend"></div>
       <div class="row muted" style="justify-content:center;gap:16px"><span><i class="dot" style="display:inline-block;background:var(--exp)"></i> 支出</span><span><i class="dot" style="display:inline-block;background:var(--inc)"></i> 收入</span></div></div>
     <div class="card"><h2>💳 信用卡（依銀行）</h2><ul id="byBank"></ul></div>
   </div>
 
-  <!-- 明細 -->
-  <div class="tab hidden" id="tabList">
-    <div class="card"><div class="row"><button class="ghost" id="lPrev">‹</button><strong id="lLabel" style="flex:1;text-align:center"></strong><button class="ghost" id="lNext">›</button></div>
-      <ul id="txList" style="margin-top:8px"></ul></div>
-  </div>
-
   <!-- 匯入 -->
   <div class="tab hidden" id="tabImport">
     <div id="uploadBox" class="card"><h2>📷 上傳信用卡帳單</h2>
-      <label class="upl" style="display:block;margin-top:10px"><input id="billFiles" type="file" accept="image/*" multiple style="display:none">
-        <span style="display:block;text-align:center;padding:18px;border:2px dashed #c7d2fe;border-radius:16px;color:var(--pri);font-weight:700;background:#f5f7ff">＋ 拍照或選截圖（可多張）</span></label>
-      <p class="muted" id="uploadInfo">紙本帳單直接拍、Email 帳單用截圖。電腦開機時自動辨識（關機時照片先保存，開機後處理），處理完圖片就刪除。</p>
+      <label class="upl" style="display:block"><input id="billFiles" type="file" accept="image/*" multiple style="display:none"><span>＋ 拍照或選截圖（可多張）</span></label>
+      <p class="muted" id="uploadInfo">電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。辨識完照片會刪除。</p>
       <ul id="uploads"></ul></div>
-    <div class="card"><h2>📥 匯入紀錄</h2>
-      <p class="muted">信用卡帳單和電子發票每月由電腦自動匯入，結果會顯示在這裡。</p><ul id="importRuns"></ul></div>
+    <div class="card"><h2>📥 匯入紀錄</h2><ul id="importRuns"></ul></div>
     <div id="importBox" class="card"><details><summary>手動匯入電子發票 CSV ›</summary>
       <p class="muted">財政部電子發票平台下載的「雲端發票明細」CSV。檔案只在這支手機解析，同一張發票不會重複匯入。</p>
       <div class="row"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="btnImport" disabled>匯入</button></div>
@@ -135,33 +170,41 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
 
   <!-- 我的 -->
   <div class="tab hidden" id="tabBook">
-    <div class="card"><h2>👤 我的帳本</h2><div class="row"><strong id="dName" style="font-size:18px;flex:1"></strong></div>
-      <p class="muted">個人使用，不開放共享。　版本 <span id="appVer"></span></p>
+    <div class="card"><h2>👤 我的帳本</h2>
+      <ul>
+        <li class="row"><span style="flex:1">帳本</span><strong id="dName"></strong></li>
+        <li class="row"><span style="flex:1">登入帳號</span><span class="muted" id="who"></span></li>
+        <li class="row"><span style="flex:1">版本</span><span class="muted" id="appVer"></span></li>
+      </ul>
+      <p class="muted">個人使用，不開放共享。</p>
       <button class="ghost" id="btnReload" type="button" style="width:100%">重新載入最新版</button></div>
     <div style="text-align:center"><button class="link" id="btnLogout">登出</button></div>
   </div>
   </div>
 </section>
-<div id="msg"></div>
+<button id="fab" class="fab hidden" type="button" aria-label="記一筆">＋</button>
+<div id="msg" role="status"></div>
 <div id="updBar" class="hidden" role="status"><span>有新版本可以更新</span><button id="btnUpd" type="button">立即更新</button></div>
 <dialog id="editDlg" aria-labelledby="edTitle">
-  <h2><span id="edTitle">✏️ 修改帳目</span><button class="link" id="edClose" type="button" aria-label="關閉">✕</button></h2>
-  <div class="seg"><button id="edExp" type="button" class="on">支出</button><button id="edInc" type="button">收入</button></div>
-  <label for="edAmt">金額</label><input id="edAmt" type="number" inputmode="numeric" min="1" step="1">
-  <label for="edDate">日期</label><input id="edDate" type="date">
-  <label for="edCat">分類</label><select id="edCat"></select>
-  <label for="edText">說明</label><input id="edText" maxlength="60" placeholder="可不填">
+  <div class="grip"></div>
+  <h2><span id="edTitle">＋ 記一筆</span><button class="link" id="edClose" type="button" aria-label="關閉">✕</button></h2>
+  <div class="seg"><button id="edExp" type="button" class="on e">支出</button><button id="edInc" type="button" class="i">收入</button></div>
+  <div class="amtbox"><span>NT$</span><input id="edAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="金額"></div>
+  <label>分類</label><div id="edCats"></div>
+  <label for="edDate">日期</label>
+  <div class="daterow"><div class="chips" id="edDates"><button type="button" data-d="0">今天</button><button type="button" data-d="-1">昨天</button></div><input id="edDate" type="date"></div>
+  <label for="edText">說明</label><input id="edText" maxlength="60" placeholder="例：午餐、加油（可不填）">
   <p class="src" id="edSrc"></p>
-  <div class="row" style="margin-top:12px"><button class="danger" id="edDel" type="button">刪除</button><button id="edSave" type="button" style="flex:1">儲存修改</button></div>
+  <div class="acts"><button class="danger" id="edDel" type="button">刪除</button><button id="edSave" type="button">記下來</button></div>
 </dialog>
 </main>
 <nav class="tabs hidden" id="tabs">
   <button data-tab="tabHome" class="on"><span>✍️</span>記帳</button>
-  <button data-tab="tabChart"><span>📊</span>分析</button>
   <button data-tab="tabList"><span>🧾</span>明細</button>
+  <button data-tab="tabChart"><span>📊</span>分析</button>
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=13"></script>
-<script type="module" src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script type="module" src="app.js?v=14"></script>
 </body></html>
