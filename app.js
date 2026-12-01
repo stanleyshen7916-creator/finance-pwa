@@ -6,20 +6,18 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: 'ledger' } });
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const ROLE = { owner: '擁有者', editor: '可記帳', viewer: '只能看' };
-const TYPE = { shared: '家庭帳', personal: '個人帳' };
-const HOLDERS = ['Stanley', '老婆'];   // 信用卡持卡人（上傳帳單時選）
-let holder = HOLDERS[0];
+// 個人使用（2026-12-01）：只有 Stanley 一本帳，沒有家人共享、邀請、成員或持卡人（013_personal_only.sql 也在資料庫端封鎖）。
+// 上傳紀錄的 holder 欄位固定送同一個值：信用卡明細的去重鍵用到它，改了會讓同一筆重複匯入。
+const UPLOAD_HOLDER = 'Stanley';
 const COLORS = ['#6366f1', '#f43f5e', '#f59e0b', '#10b981', '#06b6d4', '#a855f7', '#ec4899', '#84cc16', '#64748b', '#0ea5e9', '#f97316', '#14b8a6'];
-let me = null, current = null, ledgers = [], parsed = null, cats = [], rules = [], kind = 'expense', nlItems = [];
-let invitePollUntil = 0;   // 送出邀請後 10 分鐘內，每 20 秒重新讀成員清單
+let me = null, current = null, parsed = null, cats = [], rules = [], kind = 'expense', nlItems = [];
 let month = new Date(); month.setDate(1);
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const money = n => Number(n).toLocaleString('zh-TW');
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
-// 家人用（12/1）：手機號碼＋密碼登入，不發簡訊、不寄信。號碼在後台存成 <號碼>@family.example.com（保留網域，不會寄信）；
-// 含 @ 的輸入照舊當 Email（舊帳號、測試帳號）。
+// 手機號碼＋密碼登入，不發簡訊、不寄信。號碼在後台存成 <號碼>@family.example.com（既有帳號用這個網域，不能改）；
+// 含 @ 的輸入照舊當 Email（測試帳號）。
 const PHONE_DOMAIN = '@family.example.com';
 function toLogin(v) {
   v = String(v || '').trim(); if (v.includes('@')) return v.toLowerCase();
@@ -35,142 +33,49 @@ async function run(p) { const { data, error } = await p; if (error) { toast(erro
 // ===== 分頁 =====
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.add('hidden'));
-  show(name, true); if (name === 'tabBook') show('tabBook2', true);
+  show(name, true);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   if (name === 'tabChart') loadCharts(); if (name === 'tabImport') loadImports();
   window.scrollTo(0, 0);
 }
 $('tabs').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
 
-// ===== 邀請連結：?invite=<token>，登入後自動接受 =====
-const params = new URLSearchParams(location.search);
-if (params.get('invite')) { sessionStorage.setItem('invite', params.get('invite')); history.replaceState(null, '', location.pathname); }
-async function acceptPendingInvite() {
-  const t = sessionStorage.getItem('invite'); if (!t) return;
-  sessionStorage.removeItem('invite');
-  const { data, error } = await sb.rpc('accept_invite', { p_token: t });
-  toast(error ? '邀請無法使用：' + error.message : '已加入家庭帳 🎉');
-  if (!error && data) store.set('lastLedger', data);
-}
-
 async function render() {
   const { data: { session } } = await sb.auth.getSession();
   me = session?.user ?? null;
-  $('who').textContent = me ? shown(me.email).replace(/^(\d{4})\d{3}(\d{3})$/, '$1•••$2') : '';
+  $('who').textContent = me ? shown(me.email).replace(/^(d{4})d{3}(d{3})$/, '$1•••$2') : '';
   show('auth', !me); show('home', !!me); show('tabs', !!me);
-  $('inviteHint').textContent = sessionStorage.getItem('invite') ? '你收到家庭帳邀請，請用受邀的手機號碼登入或註冊。' : '';
   if (!me) return;
-  await acceptPendingInvite();
-  await loadLedgers();
+  await loadLedger();
 }
 
-// ===== 帳本 =====
-async function loadLedgers(reopen = true) {
-  ledgers = await run(sb.from('ledgers').select('id,name,type,owner_id').order('created_at'));
-  $('ledgers').innerHTML = ledgers.length ? ledgers.map(l =>
-    `<li class="row"><span style="flex:1">${l.type === 'shared' ? '👪' : '👤'} ${esc(l.name)}</span><span class="tag">${TYPE[l.type]}</span><button class="ghost" data-open="${l.id}">開啟</button></li>`
-  ).join('') : '<li class="empty">還沒有帳本</li>';
-  $('ledgerPick').innerHTML = ledgers.map(l => `<option value="${l.id}">${l.type === 'shared' ? '👪' : '👤'} ${esc(l.name)}</option>`).join('');
-  show('ledgerPick', ledgers.length > 1); show('noLedger', !ledgers.length);
-  if (!ledgers.length) { current = null; show('detail', false); showTab('tabBook'); return; }
-  const keep = current && ledgers.find(l => l.id === current.id);
-  if (keep) { $('ledgerPick').value = keep.id; if (reopen) await openLedger(keep); return; }
-  const last = ledgers.find(l => l.id === store.get('lastLedger')) || ledgers.find(l => l.type === 'shared') || ledgers[0];
-  await openLedger(last);
-}
-$('ledgers').onclick = e => { const id = e.target.dataset.open; if (id) { openLedger(ledgers.find(l => l.id === id)); showTab('tabHome'); } };
-$('ledgerPick').onchange = e => openLedger(ledgers.find(l => l.id === e.target.value));
-
-async function openLedger(l) {
-  current = l; store.set('lastLedger', l.id); $('ledgerPick').value = l.id;
-  const role = await run(sb.rpc('my_role', { p_ledger: l.id }));
-  current.role = role;
-  $('dName').textContent = l.name; $('dRole').textContent = ROLE[role] || role; $('dType').textContent = TYPE[l.type];
-  show('inviteBox', role === 'owner' && l.type === 'shared'); $('invLink').textContent = '';
-  show('btnDelete', role === 'owner'); show('btnLeave', role !== 'owner');
-  const canWrite = role === 'owner' || role === 'editor'; current.canWrite = canWrite;
-  show('entryBox', canWrite); show('viewerNote', !canWrite); show('importBox', canWrite); show('uploadBox', canWrite);
+// ===== 帳本（只有一本）=====
+async function loadLedger() {
+  const ls = await run(sb.from('ledgers').select('id,name').order('created_at').limit(1));
+  show('noLedger', !ls.length);
+  if (!ls.length) { current = null; show('detail', false); return; }
+  if (current?.id === ls[0].id) { current.name = ls[0].name; $('dName').textContent = current.name; return; }
+  current = ls[0];
+  $('dName').textContent = current.name;
   [cats, rules] = await Promise.all([
-    run(sb.from('categories').select('id,name,kind,icon,sort').eq('ledger_id', l.id).order('sort')),
-    run(sb.from('keyword_rules').select('keyword,category_id').eq('ledger_id', l.id)),
+    run(sb.from('categories').select('id,name,kind,icon,sort').eq('ledger_id', current.id).order('sort')),
+    run(sb.from('keyword_rules').select('keyword,category_id').eq('ledger_id', current.id)),
   ]);
   fillCats(); $('eDate').value = ymd(new Date()); clearNl();
   $('importInfo').textContent = ''; $('csvFile').value = ''; $('btnImport').disabled = true; parsed = null;
   show('detail', true);
-  await Promise.all([loadMonth(), loadMembers()]);
+  await loadMonth();
 }
-
-// 成員清單：開帳本、切回頁面、邀請後輪詢、改權限後都會重新讀取
-async function loadMembers() {
-  if (!current) return;
-  const l = current, role = current.role;
-  const ms = await run(sb.rpc('list_members', { p_ledger: l.id }));
-  if (current !== l) return;
-  $('members').innerHTML = ms.map(m => {
-    const ctl = role === 'owner' && m.role !== 'owner'
-      ? `<select data-role="${m.user_id}"><option value="viewer"${m.role === 'viewer' ? ' selected' : ''}>只能看</option><option value="editor"${m.role === 'editor' ? ' selected' : ''}>可記帳</option></select><button class="danger" data-rm="${m.user_id}">移除</button>`
-      : `<span class="tag">${ROLE[m.role]}</span>`;
-    return `<li class="row"><span style="flex:1">📱 ${esc(shown(m.email))}${m.user_id === me.id ? '（我）' : ''}</span>${ctl}</li>`;
-  }).join('');
-}
-async function refreshCurrent() {
-  if (!me) return;
-  await loadLedgers(false);
-  if (!current) return;
-  const role = await run(sb.rpc('my_role', { p_ledger: current.id }));
-  if (role !== current.role) { toast('你在這本帳的權限已變更'); return openLedger(current); }
-  await Promise.all([loadMembers(), loadMonth()]);
-}
+async function refreshCurrent() { if (me) { await loadLedger(); if (current) await loadMonth(); } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshCurrent().catch(() => {}); });
-setInterval(() => { if (Date.now() < invitePollUntil && document.visibilityState === 'visible') loadMembers().catch(() => {}); }, 20000);
-
-$('members').onchange = async e => {
-  const uid = e.target.dataset.role; if (!uid) return;
-  await run(sb.from('ledger_members').update({ role: e.target.value }).eq('ledger_id', current.id).eq('user_id', uid));
-  toast('已更新權限'); loadMembers();
-};
-$('members').onclick = async e => {
-  const uid = e.target.dataset.rm; if (!uid || !confirm('確定移除這位成員？')) return;
-  await run(sb.from('ledger_members').delete().eq('ledger_id', current.id).eq('user_id', uid));
-  loadMembers();
-};
 
 // ===== 登入 =====
 $('btnLogin').onclick = async () => {
   const email = toLogin($('email').value); if (!email) return toast('請輸入 09 開頭的 10 碼手機號碼');
   await run(sb.auth.signInWithPassword({ email, password: $('pw').value })); render();
 };
-$('btnSignup').onclick = async () => {
-  const email = toLogin($('email').value); if (!email) return toast('請輸入 09 開頭的 10 碼手機號碼');
-  if ($('pw').value.length < 6) return toast('密碼至少 6 碼');
-  const d = await run(sb.auth.signUp({ email, password: $('pw').value }));
-  if (!d.session) toast('註冊失敗：後台仍要求 Email 驗證，請通知 Stanley'); else render();
-};
 $('pw').onkeydown = e => { if (e.key === 'Enter') $('btnLogin').click(); };
 $('btnLogout').onclick = async () => { await sb.auth.signOut(); current = null; show('detail', false); render(); };
-
-$('btnCreate').onclick = async () => {
-  const name = $('newName').value.trim(); if (!name) return toast('請輸入帳本名稱');
-  const [l] = await run(sb.from('ledgers').insert({ name, type: $('newType').value }).select('id,name,type,owner_id'));
-  $('newName').value = ''; store.set('lastLedger', l.id); current = null; await loadLedgers(); toast('已建立「' + name + '」');
-};
-$('btnInvite').onclick = async () => {
-  const email = toLogin($('invEmail').value); if (!email) return toast('請輸入家人的手機號碼');
-  const token = await run(sb.rpc('create_invite', { p_ledger: current.id, p_email: email, p_role: $('invRole').value }));
-  const link = location.origin + location.pathname + '?invite=' + token;
-  $('invLink').textContent = link + '（7 天內有效，傳給家人，用這支手機號碼登入或註冊即可加入）';
-  invitePollUntil = Date.now() + 10 * 60 * 1000; loadMembers();
-  try { await navigator.clipboard.writeText(link); toast('連結已複製，貼給家人就好'); } catch { toast('請手動複製連結'); }
-};
-$('btnDelete').onclick = async () => {
-  if (!confirm(`確定刪除「${current.name}」？所有帳目會一起刪除。`)) return;
-  await run(sb.from('ledgers').delete().eq('id', current.id)); current = null; show('detail', false); loadLedgers();
-};
-$('btnLeave').onclick = async () => {
-  if (!confirm('確定退出這本帳？')) return;
-  await run(sb.from('ledger_members').delete().eq('ledger_id', current.id).eq('user_id', me.id));
-  current = null; show('detail', false); loadLedgers();
-};
 
 // ===== 一句話記帳 =====
 const catOpts = (k, sel) => `<option value="">❔ 未分類</option>` + cats.filter(c => c.kind === k)
@@ -194,7 +99,7 @@ $('nlSave').onclick = async () => {
   try {
     await run(sb.from('transactions').insert(nlItems.map(it => ({ ledger_id: current.id, amount: it.kind === 'expense' ? -it.amount : it.amount,
       occurred_on: it.date, category_id: it.categoryId, note: it.label }))));
-    // 使用者改過分類的關鍵字：記住，下次直接用（家庭帳成員共用）
+    // 使用者改過分類的關鍵字：記住，下次直接用
     const learn = nlItems.filter(it => it.categoryId && it.categoryId !== it.guessed && it.keyword && it.keyword.length <= 20)
       .map(it => ({ ledger_id: current.id, keyword: it.keyword, category_id: it.categoryId, updated_at: new Date().toISOString() }));
     if (learn.length) { await run(sb.from('keyword_rules').upsert(learn, { onConflict: 'ledger_id,keyword' }));
@@ -230,7 +135,7 @@ async function loadMonth() {
   const from = ymd(month), to = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 1));
   const [sum, txs] = await Promise.all([
     run(sb.rpc('monthly_summary', { p_ledger: current.id, p_month: from })),
-    run(sb.from('transactions').select('id,amount,occurred_on,note,merchant,source,category_id,needs_review,holder')
+    run(sb.from('transactions').select('id,amount,occurred_on,note,merchant,source,category_id,needs_review,bank')
       .eq('ledger_id', current.id).gte('occurred_on', from).lt('occurred_on', to)
       .order('occurred_on', { ascending: false }).order('created_at', { ascending: false }).limit(500)),
   ]);
@@ -245,9 +150,9 @@ async function loadMonth() {
 function txRow(t, withDel = true) {
   const c = cats.find(x => x.id === t.category_id);
   return `<li class="tx"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div>${esc(c?.name || '未分類')}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
-      <div class="muted">${t.occurred_on.slice(5).replace('-', '/')}　${esc(t.merchant || t.note || '')}${t.source === 'csv' ? '（發票）' : t.source === 'card' ? `（💳${esc(t.holder || '信用卡')}）` : ''}</div></span>
+      <div class="muted">${t.occurred_on.slice(5).replace('-', '/')}　${esc(t.merchant || t.note || '')}${t.source === 'csv' ? '（發票）' : t.source === 'card' ? `（💳${esc(t.bank || '信用卡')}）` : ''}</div></span>
       <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b>
-      ${withDel && current.canWrite ? `<button data-del="${t.id}" title="刪除">✕</button>` : ''}</li>`;
+      ${withDel ? `<button data-del="${t.id}" title="刪除">✕</button>` : ''}</li>`;
 }
 const onDel = async e => {
   const id = e.target.dataset.del; if (!id || !confirm('刪除這筆帳？')) return;
@@ -270,8 +175,8 @@ async function loadCharts() {
   if (openCat && !exp.some(r => key(r) === openCat)) openCat = null;   // 換月份後這個分類沒有帳目就收合
   $('legend').innerHTML = exp.length ? exp.map((r, i) => `<li data-cat="${key(r)}" class="${key(r) === openCat ? 'sel' : ''}"><i class="dot" style="background:${COLORS[i % COLORS.length]}"></i><span class="lname">${esc(r.icon || '')} ${esc(r.category)}</span><span class="muted">${total ? Math.round(Number(r.total) / total * 100) : 0}%</span><b class="lamt">${money(r.total)}</b><span class="chev">${key(r) === openCat ? '▾' : '›'}</span></li>`).join('') : '<li class="muted">本月沒有支出</li>';
   renderCatDetail(exp);
-  const hs = {}; monthTx.filter(t => t.source === 'card' && t.amount < 0).forEach(t => hs[t.holder || '未標示'] = (hs[t.holder || '未標示'] || 0) - t.amount);
-  $('byHolder').innerHTML = Object.keys(hs).length ? Object.entries(hs).map(([h, v]) => `<li class="row"><span style="flex:1">💳 ${esc(h)}</span><b class="neg">${money(v)}</b></li>`).join('')
+  const hs = {}; monthTx.filter(t => t.source === 'card' && t.amount < 0).forEach(t => hs[t.bank || '未標示銀行'] = (hs[t.bank || '未標示銀行'] || 0) - t.amount);
+  $('byBank').innerHTML = Object.keys(hs).length ? Object.entries(hs).map(([h, v]) => `<li class="row"><span style="flex:1">💳 ${esc(h)}</span><b class="neg">${money(v)}</b></li>`).join('')
     : '<li class="muted">本月還沒有信用卡帳單匯入</li>';
   const tr = await run(sb.rpc('monthly_trend', { p_ledger: current.id, p_months: 6 }));
   const max = Math.max(1, ...tr.map(t => Math.max(Number(t.expense), Number(t.income))));
@@ -304,9 +209,9 @@ $('legend').onclick = toggleCat; $('donut').onclick = toggleCat;
 // ===== 匯入紀錄＋手動 CSV =====
 async function loadImports() {
   if (!current) return;
-  const ups = await run(sb.from('statement_uploads').select('holder,status,error,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
+  const ups = await run(sb.from('statement_uploads').select('status,error,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
   const ST = { pending: '⏳ 等待辨識（電腦開機後自動處理）', processing: '🔄 辨識中', done: '✅ 已匯入', failed: '❌ 失敗' };
-  $('uploads').innerHTML = ups.map(u => `<li class="row"><span style="flex:1">💳 ${esc(u.holder)}　<span class="muted">${u.created_at.slice(5, 16).replace('T', ' ')}</span></span>
+  $('uploads').innerHTML = ups.map(u => `<li class="row"><span style="flex:1">💳 信用卡帳單　<span class="muted">${u.created_at.slice(5, 16).replace('T', ' ')}</span></span>
     <span class="tag${u.status === 'failed' ? ' warn' : ''}" title="${esc(u.error || '')}">${ST[u.status] || u.status}</span></li>`).join('');
   const rs = await run(sb.from('import_runs').select('source,period,title,inserted,duplicates,needs_review,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(30));
   const icon = { card: '💳', invoice: '🧾', manual_csv: '📄' };
@@ -315,9 +220,6 @@ async function loadImports() {
     || '<li class="empty">還沒有匯入紀錄</li>';
 }
 // ===== 上傳信用卡帳單：壓縮成最長邊 2400px 的 JPEG 再上傳（辨識夠用，也省流量）=====
-$('holderSeg').innerHTML = HOLDERS.map(h => `<button data-h="${esc(h)}"${h === holder ? ' class="on"' : ''}>💳 ${esc(h)}</button>`).join('');
-$('holderSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; holder = b.dataset.h;
-  [...$('holderSeg').children].forEach(x => x.classList.toggle('on', x === b)); };
 async function toJpeg(file) {
   try {
     const bmp = await createImageBitmap(file); const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
@@ -334,10 +236,10 @@ $('billFiles').onchange = async e => {
     const blob = await toJpeg(f), path = `${current.id}/${crypto.randomUUID()}.jpg`;
     const { error } = await sb.storage.from('statements').upload(path, blob, { contentType: 'image/jpeg' });
     if (error) { toast('上傳失敗：' + error.message); continue; }
-    await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder, storage_path: path })); ok++;
+    await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder: UPLOAD_HOLDER, storage_path: path })); ok++;
   }
   e.target.value = '';
-  $('uploadInfo').textContent = `已上傳 ${ok} 張（${holder}）。電腦開機時幾分鐘內會自動辨識；電腦關機時照片先保存，開機後自動處理，完成後會出現在帳目裡。`;
+  $('uploadInfo').textContent = `已上傳 ${ok} 張。電腦開機時幾分鐘內會自動辨識；電腦關機時照片先保存，開機後自動處理，完成後會出現在帳目裡。`;
   if (ok) toast(`已上傳 ${ok} 張 📷`); loadImports();
 };
 

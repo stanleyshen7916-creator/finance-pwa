@@ -1,8 +1,8 @@
-// Command Center 營運看板「家庭記帳」資料來源（佇列 44.5）。由筆電 server.js 引用，不放進瀏覽器。
+// Command Center 營運看板「我的記帳」資料來源（佇列 44.5）。由筆電 server.js 引用，不放進瀏覽器。
 // 只回彙總數字，不含商店與備註。資料不寫進 Notion。
 //   financeDaily()：今日、本月、近 30 天每日、本月分類前 8、待確認、待辨識（RPC dashboard_daily）
 //   financeYear()：本年度累計、去年同期、每月對照、分類今年 vs 去年同期（RPC dashboard_year，011）
-// 環境變數（C:\AI_Agent\...\Runtime\.env）：FIN_SUPABASE_URL、FIN_SERVICE_KEY、FIN_LEDGER_ID（家庭帳的 id）
+// 環境變數（C:\AI_Agent\...\Runtime\.env）：FIN_SUPABASE_URL、FIN_SERVICE_KEY、FIN_LEDGER_ID（帳本 id）
 // server.js 的接法：
 //   const { financeDaily, financeYear } = require('./cc-finance.js');
 //   // GET /api/finance/daily → res.json(await financeDaily())；GET /api/finance/year → res.json(await financeYear())

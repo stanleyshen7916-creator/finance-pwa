@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>家庭記帳</title><meta name="theme-color" content="#6366f1">
+<title>我的記帳</title><meta name="theme-color" content="#6366f1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="記帳">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
 <style>
@@ -57,19 +57,17 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
 <body><main>
 
 <section id="auth" class="hidden">
-  <div class="hero"><div class="logo">🏡</div><h1>家庭記帳</h1><div>一句話就記好一筆</div></div>
+  <div class="hero"><div class="logo">💰</div><h1>我的記帳</h1><div>一句話就記好一筆</div></div>
   <div class="card">
     <input id="email" type="tel" inputmode="tel" placeholder="手機號碼" autocomplete="username">
     <input id="pw" type="password" placeholder="密碼（至少 6 碼）" autocomplete="current-password" style="margin-top:10px">
     <button id="btnLogin" class="big">登入</button>
-    <div style="text-align:center;margin-top:6px"><button class="link" id="btnSignup">第一次使用？用這組手機號碼註冊</button></div>
-    <p class="muted" id="inviteHint" style="text-align:center"></p>
   </div>
 </section>
 
 <section id="home" class="hidden">
-  <div class="top"><div class="hi">嗨 <span id="who"></span> 👋</div><select id="ledgerPick" aria-label="切換帳本"></select></div>
-  <div id="noLedger" class="card empty hidden">還沒有帳本，到「帳本」分頁建立一本吧 👇</div>
+  <div class="top"><div class="hi">嗨 <span id="who"></span> 👋</div></div>
+  <div id="noLedger" class="card empty hidden">找不到帳本，請檢查登入的手機號碼是否正確。</div>
 
   <div id="detail" class="hidden">
   <!-- 記帳 -->
@@ -93,7 +91,6 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
         <div class="row" style="margin-top:8px"><input id="eNote" placeholder="備註（可不填）"><button id="btnAdd">儲存</button></div>
       </details>
     </div>
-    <p id="viewerNote" class="card muted hidden">你在這本帳是「只能看」，可以看報表和明細。</p>
     <div class="card"><h2>🕒 最近記錄</h2><ul id="recent"></ul></div>
   </div>
 
@@ -104,7 +101,7 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
       <p class="muted" style="margin:6px 0 0">點分類可看本月每一筆</p><div id="catDetail" class="hidden"></div></div>
     <div class="card"><h2>📊 近 6 個月</h2><div id="trend"></div>
       <div class="row muted" style="justify-content:center;gap:16px"><span><i class="dot" style="display:inline-block;background:var(--exp)"></i> 支出</span><span><i class="dot" style="display:inline-block;background:var(--inc)"></i> 收入</span></div></div>
-    <div class="card"><h2>💳 信用卡（依持卡人）</h2><ul id="byHolder"></ul></div>
+    <div class="card"><h2>💳 信用卡（依銀行）</h2><ul id="byBank"></ul></div>
   </div>
 
   <!-- 明細 -->
@@ -116,7 +113,6 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
   <!-- 匯入 -->
   <div class="tab hidden" id="tabImport">
     <div id="uploadBox" class="card"><h2>📷 上傳信用卡帳單</h2>
-      <div class="seg" id="holderSeg"></div>
       <label class="upl" style="display:block;margin-top:10px"><input id="billFiles" type="file" accept="image/*" multiple style="display:none">
         <span style="display:block;text-align:center;padding:18px;border:2px dashed #c7d2fe;border-radius:16px;color:var(--pri);font-weight:700;background:#f5f7ff">＋ 拍照或選截圖（可多張）</span></label>
       <p class="muted" id="uploadInfo">紙本帳單直接拍、Email 帳單用截圖。電腦開機時自動辨識（關機時照片先保存，開機後處理），處理完圖片就刪除。</p>
@@ -129,24 +125,12 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
       <p class="muted" id="importInfo"></p></details></div>
   </div>
 
-  <!-- 帳本 -->
+  <!-- 我的 -->
   <div class="tab hidden" id="tabBook">
-    <div class="card"><div class="row"><strong id="dName" style="font-size:18px"></strong><span class="tag" id="dRole"></span><span class="muted" id="dType"></span></div>
-      <div id="inviteBox" class="hidden" style="margin-top:14px"><h2>👪 邀請家人</h2>
-        <div class="row"><input id="invEmail" type="tel" inputmode="tel" placeholder="家人的手機號碼"><select id="invRole"><option value="editor">可記帳</option><option value="viewer">只能看</option></select></div>
-        <button id="btnInvite" style="width:100%;margin-top:8px">產生邀請連結</button>
-        <p class="muted" id="invLink" style="word-break:break-all"></p></div>
-      <h2 style="margin-top:14px">成員</h2><ul id="members"></ul>
-      <div class="row" style="margin-top:12px"><button class="danger hidden" id="btnDelete">刪除帳本</button><button class="ghost hidden" id="btnLeave">退出帳本</button></div>
-    </div>
-  </div>
-  </div>
-
-  <div class="tab hidden" id="tabBook2">
-    <div class="card"><h2>📚 我的帳本</h2><ul id="ledgers"></ul>
-      <div class="row" style="margin-top:10px"><input id="newName" placeholder="新帳本名稱"><select id="newType"><option value="shared">家庭帳</option><option value="personal">個人帳</option></select></div>
-      <button id="btnCreate" style="width:100%;margin-top:8px">建立帳本</button></div>
+    <div class="card"><h2>👤 我的帳本</h2><div class="row"><strong id="dName" style="font-size:18px;flex:1"></strong></div>
+      <p class="muted">個人使用，不開放共享。</p></div>
     <div style="text-align:center"><button class="link" id="btnLogout">登出</button></div>
+  </div>
   </div>
 </section>
 <div id="msg"></div>
@@ -156,7 +140,7 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
   <button data-tab="tabChart"><span>📊</span>分析</button>
   <button data-tab="tabList"><span>🧾</span>明細</button>
   <button data-tab="tabImport"><span>📥</span>匯入</button>
-  <button data-tab="tabBook"><span>👪</span>帳本</button>
+  <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
 <script src="config.js"></script>
 <script type="module" src="app.js"></script>
