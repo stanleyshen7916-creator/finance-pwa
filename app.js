@@ -7,9 +7,19 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ROLE = { owner: '擁有者', editor: '可記帳', viewer: '只能看' };
 let me = null, current = null, parsed = null, cats = [], kind = 'expense';
+let invitePollUntil = 0;   // 送出邀請後 10 分鐘內，每 20 秒重新讀成員清單
 let month = new Date(); month.setDate(1);
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const money = n => Number(n).toLocaleString('zh-TW');
+// 家人用（12/1 Stanley 決定）：手機號碼＋密碼登入，不發簡訊、不寄信。
+// 手機號碼在後台存成 <號碼>@family.example.com（保留網域，不會寄出任何信）；含 @ 的輸入照舊當 Email（舊帳號、測試帳號）。
+const PHONE_DOMAIN = '@family.example.com';
+function toLogin(v) {
+  v = String(v || '').trim(); if (v.includes('@')) return v.toLowerCase();
+  let d = v.replace(/\D/g, ''); if (d.startsWith('8869')) d = '0' + d.slice(3);
+  return /^09\d{8}$/.test(d) ? d + PHONE_DOMAIN : '';
+}
+const shown = e => String(e || '').replace(PHONE_DOMAIN, '');
 
 function toast(t) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => m.style.display = 'none', 3500); }
 function show(id, on) { $(id).classList.toggle('hidden', !on); }
@@ -29,21 +39,21 @@ async function acceptPendingInvite() {
 async function render() {
   const { data: { session } } = await sb.auth.getSession();
   me = session?.user ?? null;
-  $('who').textContent = me ? me.email : '';
+  $('who').textContent = me ? shown(me.email) : '';
   show('auth', !me); show('home', !!me);
-  $('inviteHint').textContent = sessionStorage.getItem('invite') ? '你收到一個共用帳邀請，請用受邀的 Email 登入或註冊。' : '';
+  $('inviteHint').textContent = sessionStorage.getItem('invite') ? '你收到一個共用帳邀請，請用受邀的手機號碼登入或註冊。' : '';
   if (!me) return;
   await acceptPendingInvite();
   await loadLedgers();
 }
 
-async function loadLedgers() {
+async function loadLedgers(reopen = true) {
   const ls = await run(sb.from('ledgers').select('id,name,type,owner_id').order('created_at'));
   $('ledgers').innerHTML = ls.length ? ls.map(l =>
     `<li class="row" data-id="${l.id}"><span style="flex:1">${esc(l.name)}</span><span class="tag">${l.type === 'shared' ? '共用' : '個人'}</span><button class="ghost" data-open="${l.id}">開啟</button></li>`
   ).join('') : '<li class="muted">還沒有帳本，先建立一本。</li>';
   if (current && !ls.find(l => l.id === current.id)) { current = null; show('detail', false); }
-  else if (current) openLedger(ls.find(l => l.id === current.id));
+  else if (current && reopen) openLedger(ls.find(l => l.id === current.id));
   $('ledgers').onclick = e => { const id = e.target.dataset.open; if (id) openLedger(ls.find(l => l.id === id)); };
 }
 
@@ -60,20 +70,42 @@ async function openLedger(l) {
   fillCats(); $('eDate').value = ymd(new Date());
   loadMonth();
   show('importBox', canWrite); $('importInfo').textContent = ''; $('csvFile').value = ''; $('btnImport').disabled = true; parsed = null;
+  await loadMembers();
+  show('detail', true);
+}
+
+// 成員清單：開帳本、切回頁面、邀請後輪詢時都會重新讀取（44.2）
+async function loadMembers() {
+  if (!current) return;
+  const l = current, role = current.role;
   const ms = await run(sb.rpc('list_members', { p_ledger: l.id }));
+  if (current !== l) return;   // 讀取期間已切換帳本
   $('members').innerHTML = ms.map(m => {
     const ctl = role === 'owner' && m.role !== 'owner'
       ? `<select data-role="${m.user_id}"><option value="viewer"${m.role === 'viewer' ? ' selected' : ''}>只能看</option><option value="editor"${m.role === 'editor' ? ' selected' : ''}>可記帳</option></select><button class="danger" data-rm="${m.user_id}">移除</button>`
       : `<span class="tag">${ROLE[m.role]}</span>`;
-    return `<li class="row"><span style="flex:1">${esc(m.email)}${m.user_id === me.id ? '（我）' : ''}</span>${ctl}</li>`;
+    return `<li class="row"><span style="flex:1">${esc(shown(m.email))}${m.user_id === me.id ? '（我）' : ''}</span>${ctl}</li>`;
   }).join('');
-  show('detail', true);
 }
+
+// 切回頁面時：帳本列表、我的權限、成員清單都重新讀；權限變了才整頁重開，避免清掉正在輸入的內容
+async function refreshCurrent() {
+  if (!me) return;
+  await loadLedgers(false);
+  if (!current) return;
+  const role = await run(sb.rpc('my_role', { p_ledger: current.id }));
+  if (role !== current.role) { toast('你在這本帳的權限已變更'); return openLedger(current); }
+  await loadMembers();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshCurrent().catch(() => {}); });
+setInterval(() => {
+  if (Date.now() < invitePollUntil && document.visibilityState === 'visible') loadMembers().catch(() => {});
+}, 20000);
 
 $('members').onchange = async e => {
   const uid = e.target.dataset.role; if (!uid) return;
   await run(sb.from('ledger_members').update({ role: e.target.value }).eq('ledger_id', current.id).eq('user_id', uid));
-  toast('已更新權限');
+  toast('已更新權限'); loadMembers();
 };
 $('members').onclick = async e => {
   const uid = e.target.dataset.rm; if (!uid || !confirm('確定移除這位成員？')) return;
@@ -82,12 +114,14 @@ $('members').onclick = async e => {
 };
 
 $('btnLogin').onclick = async () => {
-  await run(sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pw').value })); render();
+  const email = toLogin($('email').value); if (!email) return toast('請輸入 09 開頭的 10 碼手機號碼');
+  await run(sb.auth.signInWithPassword({ email, password: $('pw').value })); render();
 };
 $('btnSignup').onclick = async () => {
-  const d = await run(sb.auth.signUp({ email: $('email').value.trim(), password: $('pw').value,
-    options: { emailRedirectTo: location.origin + location.pathname } }));
-  if (!d.session) toast('已寄出驗證信，請到信箱點連結後再登入'); else render();
+  const email = toLogin($('email').value); if (!email) return toast('請輸入 09 開頭的 10 碼手機號碼');
+  if ($('pw').value.length < 6) return toast('密碼至少 6 碼');
+  const d = await run(sb.auth.signUp({ email, password: $('pw').value }));
+  if (!d.session) toast('註冊失敗：後台仍要求 Email 驗證，請通知 Stanley'); else render();
 };
 $('btnLogout').onclick = async () => { await sb.auth.signOut(); current = null; show('detail', false); render(); };
 
@@ -97,10 +131,11 @@ $('btnCreate').onclick = async () => {
   $('newName').value = ''; loadLedgers();
 };
 $('btnInvite').onclick = async () => {
-  const email = $('invEmail').value.trim(); if (!email) return toast('請輸入對方 Email');
+  const email = toLogin($('invEmail').value); if (!email) return toast('請輸入家人的手機號碼');
   const token = await run(sb.rpc('create_invite', { p_ledger: current.id, p_email: email, p_role: $('invRole').value }));
   const link = location.origin + location.pathname + '?invite=' + token;
-  $('invLink').textContent = link + '（7 天內有效，只能由該 Email 使用）';
+  $('invLink').textContent = link + '（7 天內有效，傳給家人，用這支手機號碼登入或註冊即可加入）';
+  invitePollUntil = Date.now() + 10 * 60 * 1000; loadMembers();
   try { await navigator.clipboard.writeText(link); toast('連結已複製'); } catch { toast('請手動複製連結'); }
 };
 $('btnDelete').onclick = async () => {

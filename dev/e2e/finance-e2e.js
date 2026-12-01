@@ -126,17 +126,15 @@ const toast = (page, t) => page.waitForFunction((s) => document.getElementById("
     check("匯入後支出 1,492（120＋1,372）", (await text(pa, "#sumExp")) === "1,492", await text(pa, "#sumExp"));
     await pa.screenshot({ path: path.join(OUT, "04-A-匯入.png"), fullPage: true });
 
-    // 5. A 把 B 升為 editor，B 重新整理後可以記帳
-    //    成員清單只在開啟帳本時讀取；B 是在 A 開啟之後才加入，所以 A 要重新開啟一次
-    await openLedger(pa);
-    await pa.waitForFunction((e) => document.getElementById("members").textContent.includes(e), B, { timeout: 20000 });
-    check("A 的成員清單出現 B（只能看）", (await text(pa, "#members")).includes(B));
+    // 5. A 不重開帳本，成員清單自動出現 B（邀請後每 20 秒輪詢，44.2）；A 把 B 升為 editor
+    await pa.waitForFunction((e) => document.getElementById("members").textContent.includes(e), B, { timeout: 45000 });
+    check("A 未重開帳本，成員清單自動出現 B", (await text(pa, "#members")).includes(B));
     await pa.selectOption(`#members select[data-role]`, "editor");
     await toast(pa, "已更新權限");
-    await pb.reload();
-    await pb.waitForSelector("#home:not(.hidden)", { timeout: 20000 });
-    await openLedger(pb);
-    check("B 升為「可記帳」", (await text(pb, "#dRole")) === "可記帳", await text(pb, "#dRole"));
+    //    B 不重新整理，模擬「切回頁面」：權限自動更新為可記帳
+    await pb.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await pb.waitForFunction(() => document.getElementById("dRole").textContent === "可記帳", null, { timeout: 20000 }).catch(() => {});
+    check("B 切回頁面後自動升為「可記帳」", (await text(pb, "#dRole")) === "可記帳", await text(pb, "#dRole"));
     check("editor 看得到記帳區", await pb.locator("#entryBox").isVisible());
     await pb.screenshot({ path: path.join(OUT, "05-B-可記帳.png"), fullPage: true });
 
