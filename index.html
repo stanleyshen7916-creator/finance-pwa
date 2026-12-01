@@ -53,6 +53,12 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96)
 nav.tabs button{background:none;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 10px;font-size:12px;font-weight:600}
 nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}nav.tabs button.on{color:var(--pri)}nav.tabs button.on span{transform:translateY(-2px) scale(1.12)}
 .empty{text-align:center;color:var(--mute);padding:18px 0}
+/* 修改帳目（12/1 Stanley 要求：輸入的紀錄要能修改）*/
+.tx{cursor:pointer}.tx:active{background:#f8fafc}
+dialog#editDlg{border:0;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:520px;margin:auto auto 0;box-shadow:0 -10px 30px rgba(15,23,42,.18)}
+dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
+#editDlg h2{display:flex;align-items:center}#editDlg h2 span{flex:1}#editDlg label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+#editDlg input,#editDlg select{width:100%}#editDlg .src{font-size:13px;color:var(--mute);margin-top:8px}
 </style></head>
 <body><main>
 
@@ -134,6 +140,16 @@ nav.tabs button span{font-size:22px;line-height:1.1;transition:transform .15s}na
   </div>
 </section>
 <div id="msg"></div>
+<dialog id="editDlg" aria-labelledby="edTitle">
+  <h2><span id="edTitle">✏️ 修改帳目</span><button class="link" id="edClose" type="button" aria-label="關閉">✕</button></h2>
+  <div class="seg"><button id="edExp" type="button" class="on">支出</button><button id="edInc" type="button">收入</button></div>
+  <label for="edAmt">金額</label><input id="edAmt" type="number" inputmode="numeric" min="1" step="1">
+  <label for="edDate">日期</label><input id="edDate" type="date">
+  <label for="edCat">分類</label><select id="edCat"></select>
+  <label for="edText">說明</label><input id="edText" maxlength="60" placeholder="可不填">
+  <p class="src" id="edSrc"></p>
+  <div class="row" style="margin-top:12px"><button class="danger" id="edDel" type="button">刪除</button><button id="edSave" type="button" style="flex:1">儲存修改</button></div>
+</dialog>
 </main>
 <nav class="tabs hidden" id="tabs">
   <button data-tab="tabHome" class="on"><span>✍️</span>記帳</button>

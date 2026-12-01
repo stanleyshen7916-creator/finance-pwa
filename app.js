@@ -149,16 +149,67 @@ async function loadMonth() {
 // 一筆帳目的列表項目（明細、最近記錄、分析頁的分類明細共用）；分析頁只看不刪，所以不帶刪除鈕
 function txRow(t, withDel = true) {
   const c = cats.find(x => x.id === t.category_id);
-  return `<li class="tx"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div>${esc(c?.name || '未分類')}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
+  return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div>${esc(c?.name || '未分類')}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
       <div class="muted">${t.occurred_on.slice(5).replace('-', '/')}　${esc(t.merchant || t.note || '')}${t.source === 'csv' ? '（發票）' : t.source === 'card' ? `（💳${esc(t.bank || '信用卡')}）` : ''}</div></span>
       <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b>
       ${withDel ? `<button data-del="${t.id}" title="刪除">✕</button>` : ''}</li>`;
 }
-const onDel = async e => {
-  const id = e.target.dataset.del; if (!id || !confirm('刪除這筆帳？')) return;
-  await run(sb.from('transactions').delete().eq('id', id)); loadMonth();
+// 點 ✕ 刪除；點這一筆其他地方打開「修改帳目」（明細、最近記錄、分析頁分類明細都可以）
+const onTx = async e => {
+  const del = e.target.closest('[data-del]');
+  if (del) { if (!confirm('刪除這筆帳？')) return; await run(sb.from('transactions').delete().eq('id', del.dataset.del)); return afterChange(); }
+  const li = e.target.closest('li.tx[data-id]'); if (li) openEdit(li.dataset.id);
 };
-$('txList').onclick = onDel; $('recent').onclick = onDel;
+$('txList').onclick = onTx; $('recent').onclick = onTx; $('catDetail').addEventListener('click', onTx);
+async function afterChange() { await loadMonth(); if (!$('tabChart').classList.contains('hidden')) await loadCharts(); }
+
+// ===== 修改帳目（12/1 Stanley 要求）=====
+// 可改：支出／收入、金額、日期、分類、說明。存檔後「待確認」自動解除。
+// 信用卡／發票帳目改了分類，會把商店名稱記成關鍵字規則，之後匯入同一家店直接用這個分類。
+let editing = null, edKind = 'expense';
+function setEdKind(k, keepCat) {
+  edKind = k; $('edExp').classList.toggle('on', k === 'expense'); $('edInc').classList.toggle('on', k === 'income');
+  $('edCat').innerHTML = catOpts(k, keepCat ? editing?.category_id : null);
+}
+function openEdit(id) {
+  const t = monthTx.find(x => x.id === id); if (!t) return;
+  editing = t;
+  setEdKind(t.amount < 0 ? 'expense' : 'income', true);
+  $('edAmt').value = Math.abs(t.amount); $('edDate').value = t.occurred_on;
+  $('edText').value = t.merchant || t.note || '';
+  $('edSrc').textContent = t.source === 'card' ? `來源：信用卡帳單${t.bank ? '（' + t.bank + '）' : ''}` : t.source === 'csv' ? '來源：電子發票' : '';
+  $('editDlg').showModal();
+}
+$('edExp').onclick = () => setEdKind('expense'); $('edInc').onclick = () => setEdKind('income');
+$('edClose').onclick = () => $('editDlg').close();
+$('editDlg').addEventListener('click', e => { if (e.target === $('editDlg')) $('editDlg').close(); });   // 點旁邊陰影關閉
+$('edDel').onclick = async () => {
+  if (!editing || !confirm('刪除這筆帳？')) return;
+  await run(sb.from('transactions').delete().eq('id', editing.id)); $('editDlg').close(); toast('已刪除'); afterChange();
+};
+$('edSave').onclick = async () => {
+  const t = editing; if (!t) return;
+  const amt = Math.round(Number($('edAmt').value)), date = $('edDate').value, text = $('edText').value.trim();
+  if (!amt || amt <= 0) return toast('請輸入大於 0 的金額');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('請選擇日期');
+  const catId = $('edCat').value || null;
+  const patch = { amount: edKind === 'expense' ? -amt : amt, occurred_on: date, category_id: catId, needs_review: false };
+  if (t.merchant) patch.merchant = text || t.merchant; else patch.note = text || null;
+  $('edSave').disabled = true;
+  try {
+    await run(sb.from('transactions').update(patch).eq('id', t.id));
+    const kw = (patch.merchant || '').trim();
+    if (catId && catId !== t.category_id && kw && kw.length <= 20 && t.source !== 'manual') {
+      const rule = { ledger_id: current.id, keyword: kw, category_id: catId, updated_at: new Date().toISOString() };
+      await run(sb.from('keyword_rules').upsert(rule, { onConflict: 'ledger_id,keyword' }));
+      rules = rules.filter(r => r.keyword !== kw).concat([{ keyword: kw, category_id: catId }]);
+    }
+    $('editDlg').close();
+    const d = new Date(date + 'T00:00:00');
+    toast(d.getFullYear() !== month.getFullYear() || d.getMonth() !== month.getMonth() ? `已修改 ✅（移到 ${d.getFullYear()} 年 ${d.getMonth() + 1} 月）` : '已修改 ✅');
+    afterChange();
+  } finally { $('edSave').disabled = false; }
+};
 
 // ===== 圖表（即時，用資料庫現有帳目計算；純 SVG，不需外部套件）=====
 async function loadCharts() {
