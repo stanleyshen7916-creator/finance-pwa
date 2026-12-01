@@ -1,7 +1,10 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=13';
-import { parse as parseSentence } from './nl-parse.js?v=13';
+import { parseInvoiceCsv } from './invoice-import.js?v=14';
+import { parse as parseSentence } from './nl-parse.js?v=14';
 
+// v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
+// 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
+// 帳目列以「買了什麼」為標題、點一下就能改，明細依日期分組並可搜尋／篩選，分析頁加上與上月比較。
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG;
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: 'ledger' } });
 const $ = id => document.getElementById(id);
@@ -10,11 +13,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // 上傳紀錄的 holder 欄位固定送同一個值：信用卡明細的去重鍵用到它，改了會讓同一筆重複匯入。
 const UPLOAD_HOLDER = 'Stanley';
 const COLORS = ['#6366f1', '#f43f5e', '#f59e0b', '#10b981', '#06b6d4', '#a855f7', '#ec4899', '#84cc16', '#64748b', '#0ea5e9', '#f97316', '#14b8a6'];
-let me = null, current = null, parsed = null, cats = [], rules = [], kind = 'expense', nlItems = [];
+const TX_COLS = 'id,amount,occurred_on,note,merchant,source,category_id,needs_review,bank';
+let me = null, current = null, parsed = null, cats = [], rules = [], nlItems = [];
 let month = new Date(); month.setDate(1);
+let monthSum = [], monthTx = [], reviewTx = [], listFilter = 'all';
+const txIndex = new Map();   // 畫面上出現過的帳目（本月＋待確認），點一下時用 id 找回來
+
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const money = n => Number(n).toLocaleString('zh-TW');
-const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const WD = '日一二三四五六';
+const addDays = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
+const md = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
+const relDate = s => { const t = ymd(new Date()); return s === t ? '今天' : s === addDays(t, -1) ? '昨天' : md(s); };
+const dayLabel = s => `${relDate(s) === md(s) ? md(s) : relDate(s) + ' ' + md(s)}（週${WD[new Date(s + 'T00:00:00').getDay()]}）`;
+const catOf = t => cats.find(c => c.id === t.category_id);
 
 // 手機號碼＋密碼登入，不發簡訊、不寄信。號碼在後台存成 <號碼>@family.example.com（既有帳號用這個網域，不能改）；
 // 含 @ 的輸入照舊當 Email（測試帳號）。
@@ -25,8 +37,9 @@ function toLogin(v) {
   return /^09\d{8}$/.test(d) ? d + PHONE_DOMAIN : '';
 }
 const shown = e => String(e || '').replace(PHONE_DOMAIN, '');
+const maskPhone = s => s.replace(/^(\d{4})\d{3}(\d{3})$/, '$1•••$2');
 
-function toast(t) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => m.style.display = 'none', 3000); }
+function toast(t) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => m.style.display = 'none', 2600); }
 function show(id, on) { $(id).classList.toggle('hidden', !on); }
 async function run(p) { const { data, error } = await p; if (error) { toast(error.message); throw error; } return data; }
 
@@ -35,6 +48,7 @@ function showTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.add('hidden'));
   show(name, true);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  show('fab', name === 'tabList');
   if (name === 'tabChart') loadCharts(); if (name === 'tabImport') loadImports();
   window.scrollTo(0, 0);
 }
@@ -43,9 +57,9 @@ $('tabs').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b
 async function render() {
   const { data: { session } } = await sb.auth.getSession();
   me = session?.user ?? null;
-  $('who').textContent = me ? shown(me.email).replace(/^(d{4})d{3}(d{3})$/, '$1•••$2') : '';
+  $('who').textContent = me ? maskPhone(shown(me.email)) : '';
   show('auth', !me); show('home', !!me); show('tabs', !!me);
-  if (!me) return;
+  if (!me) { show('fab', false); return; }
   await loadLedger();
 }
 
@@ -61,7 +75,7 @@ async function loadLedger() {
     run(sb.from('categories').select('id,name,kind,icon,sort').eq('ledger_id', current.id).order('sort')),
     run(sb.from('keyword_rules').select('keyword,category_id').eq('ledger_id', current.id)),
   ]);
-  fillCats(); $('eDate').value = ymd(new Date()); clearNl();
+  clearNl();
   $('importInfo').textContent = ''; $('csvFile').value = ''; $('btnImport').disabled = true; parsed = null;
   show('detail', true);
   await loadMonth();
@@ -75,7 +89,7 @@ $('btnLogin').onclick = async () => {
   await run(sb.auth.signInWithPassword({ email, password: $('pw').value })); render();
 };
 $('pw').onkeydown = e => { if (e.key === 'Enter') $('btnLogin').click(); };
-$('btnLogout').onclick = async () => { await sb.auth.signOut(); current = null; show('detail', false); render(); };
+$('btnLogout').onclick = async () => { if (!confirm('確定登出？')) return; await sb.auth.signOut(); current = null; show('detail', false); render(); };
 
 // ===== 一句話記帳 =====
 const catOpts = (k, sel) => `<option value="">❔ 未分類</option>` + cats.filter(c => c.kind === k)
@@ -83,8 +97,8 @@ const catOpts = (k, sel) => `<option value="">❔ 未分類</option>` + cats.fil
 function clearNl() { $('nlInput').value = ''; nlItems = []; drawNl(); }
 function drawNl() {
   $('nlPreview').innerHTML = nlItems.map((it, i) => `<div class="pv"><span class="tag" style="${it.kind === 'income' ? 'background:#d1fae5;color:#047857' : 'background:#ffe4e6;color:#be123c'}">${it.kind === 'income' ? '收入' : '支出'}</span>
-    <div style="flex:1;min-width:0"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.label)}</div><div class="muted">${it.date === ymd(new Date()) ? '今天' : it.date}</div></div>
-    <select data-i="${i}">${catOpts(it.kind, it.categoryId)}</select><span class="amt ${it.kind === 'income' ? 'pos' : 'neg'}">${money(it.amount)}</span></div>`).join('');
+    <div class="lb"><div>${esc(it.label)}</div><div class="muted">${relDate(it.date)}</div></div>
+    <select data-i="${i}" aria-label="分類">${catOpts(it.kind, it.categoryId)}</select><span class="amt ${it.kind === 'income' ? 'pos' : 'neg'}">${money(it.amount)}</span></div>`).join('');
   show('nlSave', nlItems.length > 0); $('nlSave').textContent = nlItems.length > 1 ? `儲存 ${nlItems.length} 筆` : '儲存';
 }
 $('nlInput').oninput = () => {
@@ -106,123 +120,168 @@ $('nlSave').onclick = async () => {
       rules = rules.filter(r => !learn.find(x => x.keyword === r.keyword)).concat(learn.map(x => ({ keyword: x.keyword, category_id: x.category_id }))); }
     toast(nlItems.length > 1 ? `已儲存 ${nlItems.length} 筆 ✅` : '已儲存 ✅');
     const d = new Date(nlItems[0].date + 'T00:00:00'); month = new Date(d.getFullYear(), d.getMonth(), 1);
-    clearNl(); loadMonth();
+    clearNl(); $('nlInput').blur(); loadMonth();
   } finally { $('nlSave').disabled = false; }
 };
 
-// ===== 詳細輸入 =====
-function fillCats() { $('eCat').innerHTML = catOpts(kind); }
-function setKind(k) { kind = k; $('kExp').classList.toggle('on', k === 'expense'); $('kInc').classList.toggle('on', k === 'income'); fillCats(); }
-$('kExp').onclick = () => setKind('expense');
-$('kInc').onclick = () => setKind('income');
-$('btnAdd').onclick = async () => {
-  const amt = Math.round(Number($('eAmt').value));
-  if (!amt || amt <= 0) return toast('請輸入大於 0 的金額');
-  await run(sb.from('transactions').insert({ ledger_id: current.id, amount: kind === 'expense' ? -amt : amt,
-    occurred_on: $('eDate').value || ymd(new Date()), category_id: $('eCat').value || null, note: $('eNote').value.trim() || null }));
-  $('eAmt').value = ''; $('eNote').value = ''; toast('已儲存 ✅');
-  const d = new Date($('eDate').value + 'T00:00:00'); if (!isNaN(d)) month = new Date(d.getFullYear(), d.getMonth(), 1);
-  loadMonth();
-};
-
-// ===== 月份、明細 =====
+// ===== 月份、首頁、明細 =====
 const step = n => () => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); loadMonth(); if (!$('tabChart').classList.contains('hidden')) loadCharts(); };
 ['m', 'c', 'l'].forEach(p => { $(p + 'Prev').onclick = step(-1); $(p + 'Next').onclick = step(1); });
-let monthSum = [], monthTx = [];
 async function loadMonth() {
   if (!current) return;
   const lbl = `${month.getFullYear()} 年 ${month.getMonth() + 1} 月`; ['mLabel', 'cLabel', 'lLabel'].forEach(id => $(id).textContent = lbl);
+  $('todayLbl').textContent = `${md(ymd(new Date()))}（週${WD[new Date().getDay()]}）`;
   const from = ymd(month), to = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 1));
-  const [sum, txs] = await Promise.all([
+  const [sum, txs, rv] = await Promise.all([
     run(sb.rpc('monthly_summary', { p_ledger: current.id, p_month: from })),
-    run(sb.from('transactions').select('id,amount,occurred_on,note,merchant,source,category_id,needs_review,bank')
-      .eq('ledger_id', current.id).gte('occurred_on', from).lt('occurred_on', to)
-      .order('occurred_on', { ascending: false }).order('created_at', { ascending: false }).limit(500)),
+    run(sb.from('transactions').select(TX_COLS).eq('ledger_id', current.id).gte('occurred_on', from).lt('occurred_on', to)
+      .order('occurred_on', { ascending: false }).order('created_at', { ascending: false }).limit(1000)),
+    sb.from('transactions').select('id', { count: 'exact', head: true }).eq('ledger_id', current.id).eq('needs_review', true),
   ]);
-  monthSum = sum; monthTx = txs;
+  monthSum = sum; monthTx = txs; txs.forEach(t => txIndex.set(t.id, t));
   const exp = sum.filter(r => r.kind === 'expense').reduce((a, r) => a + Number(r.total), 0);
   const inc = sum.filter(r => r.kind === 'income').reduce((a, r) => a + Number(r.total), 0);
   $('sumExp').textContent = money(exp); $('sumInc').textContent = money(inc); $('sumNet').textContent = money(inc - exp);
-  $('txList').innerHTML = txs.map(t => txRow(t)).join('') || '<li class="empty">這個月還沒有帳目</li>';
-  $('recent').innerHTML = txs.slice(0, 5).map(t => txRow(t)).join('') || '<li class="empty">記第一筆吧 ✨</li>';
+  const n = rv?.count || 0; $('reviewN').textContent = n; show('reviewBar', n > 0);
+  const rf = $('lFilt').querySelector('[data-f="review"]'); rf.textContent = n ? `待確認 ${n}` : '待確認';
+  $('recent').innerHTML = txs.slice(0, 5).map(t => txRow(t, true)).join('') || '<li class="empty">還沒有帳目，上面輸入第一筆吧 ✨</li>';
+  if (listFilter === 'review') await loadReview(); else renderList();
 }
-// 一筆帳目的列表項目（明細、最近記錄、分析頁的分類明細共用）；分析頁只看不刪，所以不帶刪除鈕
-function txRow(t, withDel = true) {
-  const c = cats.find(x => x.id === t.category_id);
-  return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div>${esc(c?.name || '未分類')}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
-      <div class="muted">${t.occurred_on.slice(5).replace('-', '/')}　${esc(t.merchant || t.note || '')}${t.source === 'csv' ? '（發票）' : t.source === 'card' ? `（💳${esc(t.bank || '信用卡')}）` : ''}</div></span>
-      <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b>
-      ${withDel ? `<button data-del="${t.id}" title="刪除">✕</button>` : ''}</li>`;
+async function loadReview() {
+  reviewTx = await run(sb.from('transactions').select(TX_COLS).eq('ledger_id', current.id).eq('needs_review', true)
+    .order('occurred_on', { ascending: false }).limit(300));
+  reviewTx.forEach(t => txIndex.set(t.id, t));
+  renderList();
 }
-// 點 ✕ 刪除；點這一筆其他地方打開「修改帳目」（明細、最近記錄、分析頁分類明細都可以）
-const onTx = async e => {
-  const del = e.target.closest('[data-del]');
-  if (del) { if (!confirm('刪除這筆帳？')) return; await run(sb.from('transactions').delete().eq('id', del.dataset.del)); return afterChange(); }
-  const li = e.target.closest('li.tx[data-id]'); if (li) openEdit(li.dataset.id);
-};
+function txRow(t, withDate = false) {
+  const c = catOf(t), title = t.merchant || t.note || c?.name || '未分類';
+  const src = t.source === 'card' ? `💳 ${t.bank || '信用卡'}` : t.source === 'csv' ? '🧾 發票' : '';
+  const catName = c ? c.name : '未分類';
+  const sub = [withDate ? relDate(t.occurred_on) : '', catName === title ? '' : catName, src].filter(Boolean).join('・');   // 說明就是分類名稱時不重複顯示
+  return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div class="tt">${esc(title)}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
+      <div class="muted">${esc(sub)}</div></span>
+      <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b><span class="chev">›</span></li>`;
+}
+const FILTERS = { all: () => true, expense: t => t.amount < 0, income: t => t.amount > 0, review: () => true, card: t => t.source === 'card', csv: t => t.source === 'csv' };
+function renderList() {
+  const q = $('lq').value.trim().toLowerCase(), isReview = listFilter === 'review';
+  show('lNav', !isReview); show('lAllNote', isReview);
+  const rows = (isReview ? reviewTx : monthTx).filter(FILTERS[listFilter])
+    .filter(t => !q || [t.note, t.merchant, catOf(t)?.name, t.bank].some(x => String(x || '').toLowerCase().includes(q)));
+  const exp = rows.filter(t => t.amount < 0).reduce((a, t) => a - t.amount, 0), inc = rows.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0);
+  $('lSum').textContent = rows.length ? `${rows.length} 筆・支出 ${money(exp)}${inc ? '・收入 ' + money(inc) : ''}` : '';
+  let html = '', day = '';
+  for (const t of rows) {
+    if (t.occurred_on !== day) {
+      day = t.occurred_on;
+      const dExp = rows.filter(x => x.occurred_on === day && x.amount < 0).reduce((a, x) => a - x.amount, 0);
+      html += `<li class="dayhead"><span>${dayLabel(day)}</span><span>${dExp ? '支出 ' + money(dExp) : ''}</span></li>`;
+    }
+    html += txRow(t);
+  }
+  $('txList').innerHTML = html || `<li class="empty">${isReview ? '沒有待確認的帳目 🎉' : q || listFilter !== 'all' ? '找不到符合的帳目' : '這個月還沒有帳目，按右下角 ＋ 記一筆'}</li>`;
+}
+$('lq').oninput = renderList;
+async function setFilter(f) {
+  listFilter = f; [...$('lFilt').children].forEach(b => b.classList.toggle('on', b.dataset.f === f));
+  if (f === 'review') await loadReview(); else renderList();
+}
+$('lFilt').onclick = e => { const b = e.target.closest('button[data-f]'); if (b) setFilter(b.dataset.f); };
+$('reviewBar').onclick = () => { showTab('tabList'); setFilter('review'); };
+$('btnAll').onclick = () => { showTab('tabList'); setFilter('all'); };
+// 點一筆 → 修改視窗（首頁、明細、分析頁的分類明細都可以）
+const onTx = e => { const li = e.target.closest('li.tx[data-id]'); if (li) openSheet(li.dataset.id); };
 $('txList').onclick = onTx; $('recent').onclick = onTx; $('catDetail').addEventListener('click', onTx);
 async function afterChange() { await loadMonth(); if (!$('tabChart').classList.contains('hidden')) await loadCharts(); }
 
-// ===== 修改帳目（12/1 Stanley 要求）=====
-// 可改：支出／收入、金額、日期、分類、說明。存檔後「待確認」自動解除。
-// 信用卡／發票帳目改了分類，會把商店名稱記成關鍵字規則，之後匯入同一家店直接用這個分類。
-let editing = null, edKind = 'expense';
-function setEdKind(k, keepCat) {
-  edKind = k; $('edExp').classList.toggle('on', k === 'expense'); $('edInc').classList.toggle('on', k === 'income');
-  $('edCat').innerHTML = catOpts(k, keepCat ? editing?.category_id : null);
+// ===== 記一筆／修改帳目（同一個底部視窗）=====
+// 修改存檔後「待確認」自動解除；信用卡／發票帳目改了分類，會把商店名稱記成關鍵字規則，之後匯入同一家店直接用這個分類。
+let editing = null, edKind = 'expense', edCat = null;
+function drawCats() {
+  $('edCats').innerHTML = cats.filter(c => c.kind === edKind).map(c => `<button type="button" data-cat="${c.id}" class="${c.id === edCat ? 'on' : ''}"><span>${esc(c.icon || '')}</span>${esc(c.name)}</button>`).join('')
+    + `<button type="button" data-cat="" class="${edCat ? '' : 'on'}"><span>❔</span>未分類</button>`;
 }
-function openEdit(id) {
-  const t = monthTx.find(x => x.id === id); if (!t) return;
-  editing = t;
-  setEdKind(t.amount < 0 ? 'expense' : 'income', true);
-  $('edAmt').value = Math.abs(t.amount); $('edDate').value = t.occurred_on;
-  $('edText').value = t.merchant || t.note || '';
-  $('edSrc').textContent = t.source === 'card' ? `來源：信用卡帳單${t.bank ? '（' + t.bank + '）' : ''}` : t.source === 'csv' ? '來源：電子發票' : '';
+function setEdKind(k) {
+  edKind = k; if (edCat && cats.find(c => c.id === edCat)?.kind !== k) edCat = null;
+  $('edExp').classList.toggle('on', k === 'expense'); $('edInc').classList.toggle('on', k === 'income'); drawCats();
+}
+function setEdDate(s) {
+  $('edDate').value = s; const t = ymd(new Date());
+  [...$('edDates').children].forEach(b => b.classList.toggle('on', addDays(t, +b.dataset.d) === s));
+}
+function openSheet(id) {
+  const t = id ? txIndex.get(id) : null; if (id && !t) return;
+  editing = t; edCat = t ? t.category_id : null;
+  $('edTitle').textContent = t ? '✏️ 修改帳目' : '＋ 記一筆';
+  $('edAmt').value = t ? Math.abs(t.amount) : '';
+  setEdDate(t ? t.occurred_on : ymd(new Date()));
+  $('edText').value = t ? (t.merchant || t.note || '') : '';
+  $('edText').placeholder = t?.merchant ? '商店名稱' : '例：午餐、加油（可不填）';
+  $('edSrc').textContent = t?.source === 'card' ? `來源：信用卡帳單${t.bank ? '（' + t.bank + '）' : ''}` : t?.source === 'csv' ? '來源：電子發票' : '';
+  show('edDel', !!t); $('edSave').textContent = t ? '儲存修改' : '記下來';
+  setEdKind(t && t.amount > 0 ? 'income' : 'expense');
   $('editDlg').showModal();
+  if (!t) setTimeout(() => $('edAmt').focus(), 60);
 }
+$('edCats').onclick = e => { const b = e.target.closest('button[data-cat]'); if (!b) return; edCat = b.dataset.cat || null; drawCats(); };
+$('edDates').onclick = e => { const b = e.target.closest('button[data-d]'); if (b) setEdDate(addDays(ymd(new Date()), +b.dataset.d)); };
+$('edDate').onchange = () => setEdDate($('edDate').value);
 $('edExp').onclick = () => setEdKind('expense'); $('edInc').onclick = () => setEdKind('income');
 $('edClose').onclick = () => $('editDlg').close();
 $('editDlg').addEventListener('click', e => { if (e.target === $('editDlg')) $('editDlg').close(); });   // 點旁邊陰影關閉
+$('edAmt').onkeydown = e => { if (e.key === 'Enter') $('edSave').click(); };
+$('btnManual').onclick = () => openSheet(null); $('fab').onclick = () => openSheet(null);
 $('edDel').onclick = async () => {
-  if (!editing || !confirm('刪除這筆帳？')) return;
-  await run(sb.from('transactions').delete().eq('id', editing.id)); $('editDlg').close(); toast('已刪除'); afterChange();
+  if (!editing || !confirm('刪除這筆帳？刪除後無法復原。')) return;
+  await run(sb.from('transactions').delete().eq('id', editing.id)); txIndex.delete(editing.id);
+  $('editDlg').close(); toast('已刪除'); afterChange();
 };
 $('edSave').onclick = async () => {
-  const t = editing; if (!t) return;
+  const t = editing;
   const amt = Math.round(Number($('edAmt').value)), date = $('edDate').value, text = $('edText').value.trim();
-  if (!amt || amt <= 0) return toast('請輸入大於 0 的金額');
+  if (!amt || amt <= 0) { $('edAmt').focus(); return toast('請輸入大於 0 的金額'); }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('請選擇日期');
-  const catId = $('edCat').value || null;
-  const patch = { amount: edKind === 'expense' ? -amt : amt, occurred_on: date, category_id: catId, needs_review: false };
-  if (t.merchant) patch.merchant = text || t.merchant; else patch.note = text || null;
+  const amount = edKind === 'expense' ? -amt : amt;
   $('edSave').disabled = true;
   try {
-    await run(sb.from('transactions').update(patch).eq('id', t.id));
-    const kw = (patch.merchant || '').trim();
-    if (catId && catId !== t.category_id && kw && kw.length <= 20 && t.source !== 'manual') {
-      const rule = { ledger_id: current.id, keyword: kw, category_id: catId, updated_at: new Date().toISOString() };
-      await run(sb.from('keyword_rules').upsert(rule, { onConflict: 'ledger_id,keyword' }));
-      rules = rules.filter(r => r.keyword !== kw).concat([{ keyword: kw, category_id: catId }]);
+    if (t) {
+      const patch = { amount, occurred_on: date, category_id: edCat, needs_review: false };
+      if (t.merchant) patch.merchant = text || t.merchant; else patch.note = text || null;
+      await run(sb.from('transactions').update(patch).eq('id', t.id));
+      const kw = (patch.merchant || '').trim();
+      if (edCat && edCat !== t.category_id && kw && kw.length <= 20 && t.source !== 'manual') {
+        const rule = { ledger_id: current.id, keyword: kw, category_id: edCat, updated_at: new Date().toISOString() };
+        await run(sb.from('keyword_rules').upsert(rule, { onConflict: 'ledger_id,keyword' }));
+        rules = rules.filter(r => r.keyword !== kw).concat([{ keyword: kw, category_id: edCat }]);
+      }
+    } else {
+      await run(sb.from('transactions').insert({ ledger_id: current.id, amount, occurred_on: date, category_id: edCat, note: text || null }));
     }
     $('editDlg').close();
-    const d = new Date(date + 'T00:00:00');
-    toast(d.getFullYear() !== month.getFullYear() || d.getMonth() !== month.getMonth() ? `已修改 ✅（移到 ${d.getFullYear()} 年 ${d.getMonth() + 1} 月）` : '已修改 ✅');
+    const d = new Date(date + 'T00:00:00'), moved = d.getFullYear() !== month.getFullYear() || d.getMonth() !== month.getMonth();
+    if (!t && moved) month = new Date(d.getFullYear(), d.getMonth(), 1);   // 新記的一筆不在目前月份：直接切過去，才看得到
+    toast(t ? (moved ? `已修改 ✅（移到 ${d.getFullYear()} 年 ${d.getMonth() + 1} 月）` : '已修改 ✅') : '已記下 ✅');
     afterChange();
   } finally { $('edSave').disabled = false; }
 };
 
-// ===== 圖表（即時，用資料庫現有帳目計算；純 SVG，不需外部套件）=====
+// ===== 分析（即時，用資料庫現有帳目計算；純 SVG，不需外部套件）=====
 async function loadCharts() {
   if (!current) return;
   await loadMonth();
   const exp = monthSum.filter(r => r.kind === 'expense'); const total = exp.reduce((a, r) => a + Number(r.total), 0);
-  const R = 52, C = 2 * Math.PI * R; let off = 0;
+  // 與上個月比較
+  const prev = await run(sb.rpc('monthly_summary', { p_ledger: current.id, p_month: ymd(new Date(month.getFullYear(), month.getMonth() - 1, 1)) }));
+  const prevExp = prev.filter(r => r.kind === 'expense').reduce((a, r) => a + Number(r.total), 0);
+  $('kExp').textContent = money(total);
+  if (!prevExp) { $('kCmp').textContent = '—'; $('kCmp').className = ''; }
+  else { const p = Math.round((total - prevExp) / prevExp * 100); $('kCmp').textContent = `${p > 0 ? '▲' : p < 0 ? '▼' : '＝'} ${Math.abs(p)}%`; $('kCmp').className = p > 0 ? 'neg' : p < 0 ? 'pos' : ''; }
+  const R = 60, C = 2 * Math.PI * R; let off = 0;
   const key = r => r.category_id || 'none';   // 未分類支出的 category_id 是 null
   const arcs = exp.map((r, i) => { const len = total ? Number(r.total) / total * C : 0;
-    const s = `<circle data-cat="${key(r)}" r="${R}" cx="70" cy="70" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)" style="cursor:pointer"/>`; off += len; return s; }).join('');
-  $('donut').innerHTML = `<svg width="140" height="140" viewBox="0 0 140 140"><circle r="${R}" cx="70" cy="70" fill="none" stroke="#f1f5f9" stroke-width="22"/>${arcs}
-    <text x="70" y="66" text-anchor="middle" font-size="12" fill="#64748b">支出</text><text x="70" y="86" text-anchor="middle" font-size="17" font-weight="800" fill="#1e293b">${money(total)}</text></svg>`;
-  // 圖例：百分比後面加金額；點一下展開該分類本月的每一筆，再點一下收合（12/1 Stanley 要求）
+    const s = `<circle data-cat="${key(r)}" r="${R}" cx="80" cy="80" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="24" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)"/>`; off += len; return s; }).join('');
+  $('donut').innerHTML = `<svg width="160" height="160" viewBox="0 0 160 160"><circle r="${R}" cx="80" cy="80" fill="none" stroke="#f1f5f9" stroke-width="24"/>${arcs}
+    <text x="80" y="75" text-anchor="middle" font-size="13" fill="#64748b">支出</text><text x="80" y="97" text-anchor="middle" font-size="19" font-weight="800" fill="#1e293b">${money(total)}</text></svg>`;
   if (openCat && !exp.some(r => key(r) === openCat)) openCat = null;   // 換月份後這個分類沒有帳目就收合
   $('legend').innerHTML = exp.length ? exp.map((r, i) => `<li data-cat="${key(r)}" class="${key(r) === openCat ? 'sel' : ''}"><i class="dot" style="background:${COLORS[i % COLORS.length]}"></i><span class="lname">${esc(r.icon || '')} ${esc(r.category)}</span><span class="muted">${total ? Math.round(Number(r.total) / total * 100) : 0}%</span><b class="lamt">${money(r.total)}</b><span class="chev">${key(r) === openCat ? '▾' : '›'}</span></li>`).join('') : '<li class="muted">本月沒有支出</li>';
   renderCatDetail(exp);
@@ -238,8 +297,7 @@ async function loadCharts() {
       <rect x="${x + 1}" y="${H - hi}" width="${bw}" height="${hi}" rx="4" fill="#10b981"><title>${m} 月收入 ${money(t.income)}</title></rect>
       <text x="${x}" y="${H + 17}" text-anchor="middle" font-size="12" fill="#64748b">${m}月</text>`; }).join('') + '</svg>';
 }
-
-// 分析頁：點分類（圖例或圓餅）展開本月該分類的每一筆；再點一次收合。只看不刪，資料用已載入的 monthTx，不另外查資料庫
+// 分析頁：點分類（圖例或圓餅）展開本月該分類的每一筆；再點一次收合。點其中一筆可修改
 let openCat = null, chartExp = [];
 function renderCatDetail(exp = chartExp) {
   chartExp = exp;
@@ -251,7 +309,7 @@ function renderCatDetail(exp = chartExp) {
   const r = exp.find(x => (x.category_id || 'none') === openCat);
   const list = monthTx.filter(t => t.amount < 0 && (openCat === 'none' ? !t.category_id : t.category_id === openCat));
   box.innerHTML = `<div class="row cat-head"><strong style="flex:1">${esc(r?.icon || '')} ${esc(r?.category || '')} 明細　<span class="muted">${list.length} 筆</span></strong><b class="neg">${money(r?.total || 0)}</b></div>
-    <ul>${list.map(t => txRow(t, false)).join('') || '<li class="empty">這個月沒有這個分類的帳目</li>'}</ul>`;
+    <ul>${list.map(t => txRow(t, true)).join('') || '<li class="empty">這個月沒有這個分類的帳目</li>'}</ul>`;
   box.classList.remove('hidden');
 }
 const toggleCat = e => { const el = e.target.closest('[data-cat]'); if (!el) return; openCat = openCat === el.dataset.cat ? null : el.dataset.cat; renderCatDetail(); };
@@ -261,16 +319,17 @@ $('legend').onclick = toggleCat; $('donut').onclick = toggleCat;
 async function loadImports() {
   if (!current) return;
   const ups = await run(sb.from('statement_uploads').select('status,error,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
-  const ST = { pending: '⏳ 等待辨識（電腦開機後自動處理）', processing: '🔄 辨識中', done: '✅ 已匯入', failed: '❌ 失敗' };
-  $('uploads').innerHTML = ups.map(u => `<li class="row"><span style="flex:1">💳 信用卡帳單　<span class="muted">${u.created_at.slice(5, 16).replace('T', ' ')}</span></span>
-    <span class="tag${u.status === 'failed' ? ' warn' : ''}" title="${esc(u.error || '')}">${ST[u.status] || u.status}</span></li>`).join('');
+  const ST = { pending: ['⏳ 等待辨識', ''], processing: ['🔄 辨識中', ''], done: ['✅ 已匯入', 'ok'], failed: ['❌ 失敗', 'bad'] };
+  const when = s => `${md(s.slice(0, 10))} ${s.slice(11, 16)}`;
+  $('uploads').innerHTML = ups.map(u => `<li><div class="row"><span style="flex:1">💳 帳單照片　<span class="muted">${when(u.created_at)}</span></span>
+    <span class="tag ${(ST[u.status] || [])[1] || ''}">${(ST[u.status] || [u.status])[0]}</span></div>${u.status === 'failed' && u.error ? `<div class="err">${esc(u.error)}</div>` : ''}</li>`).join('');
   const rs = await run(sb.from('import_runs').select('source,period,title,inserted,duplicates,needs_review,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(30));
   const icon = { card: '💳', invoice: '🧾', manual_csv: '📄' };
-  $('importRuns').innerHTML = rs.map(r => `<li class="tx"><span class="ic">${icon[r.source] || '📥'}</span><span class="t"><div>${esc(r.title)}</div>
-    <div class="muted">${r.created_at.slice(0, 10)}　新增 ${r.inserted}・略過 ${r.duplicates}${r.needs_review ? `・<span class="neg">待確認 ${r.needs_review}</span>` : ''}</div></span></li>`).join('')
+  $('importRuns').innerHTML = rs.map(r => `<li class="row" style="flex-wrap:nowrap"><span style="font-size:20px">${icon[r.source] || '📥'}</span><span style="flex:1;min-width:0"><div>${esc(r.title)}</div>
+    <div class="muted">${when(r.created_at)}　新增 ${r.inserted}・重複略過 ${r.duplicates}${r.needs_review ? `・<span class="neg">待確認 ${r.needs_review}</span>` : ''}</div></span></li>`).join('')
     || '<li class="empty">還沒有匯入紀錄</li>';
 }
-// ===== 上傳信用卡帳單：壓縮成最長邊 2400px 的 JPEG 再上傳（辨識夠用，也省流量）=====
+// 上傳信用卡帳單：壓縮成最長邊 2400px 的 JPEG 再上傳（辨識夠用，也省流量）
 async function toJpeg(file) {
   try {
     const bmp = await createImageBitmap(file); const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
@@ -290,7 +349,7 @@ $('billFiles').onchange = async e => {
     await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder: UPLOAD_HOLDER, storage_path: path })); ok++;
   }
   e.target.value = '';
-  $('uploadInfo').textContent = `已上傳 ${ok} 張。電腦開機時幾分鐘內會自動辨識；電腦關機時照片先保存，開機後自動處理，完成後會出現在帳目裡。`;
+  $('uploadInfo').textContent = `已上傳 ${ok} 張。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。`;
   if (ok) toast(`已上傳 ${ok} 張 📷`); loadImports();
 };
 
@@ -321,7 +380,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v13'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v14'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
