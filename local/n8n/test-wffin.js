@@ -53,11 +53,11 @@ const J = (o) => ({ json: o });
     const r = await runCode('組辨識請求', { refs: { '分類清單': [J({ categories: ['餐飲'] })] }, binary: Buffer.from('img') });
     const b = r[0].json.body; assert.strictEqual(b.model, 'qwen2.5vl:7b'); assert.strictEqual(b.messages[0].images[0], Buffer.from('img').toString('base64')); assert.ok(b.messages[0].content.includes('餐飲'));
   });
-  const claimed = [J({ id: 'u1', holder: '老婆', storage_path: 'L/a.jpg' })];
+  const claimed = [J({ id: 'u1', holder: 'Stanley', storage_path: 'L/a.jpg' })];
   await t('N07 整理明細：正常 → ok 與 RPC 參數', async () => {
     const content = JSON.stringify({ bank: '測試銀行', statement_month: '2026-11', lines: [{ date: '11/03', merchant: '測試商店A', amount: 1200, category: '餐飲', confidence: 0.9 }] });
     const r = await runCode('整理明細', { input: [J({ message: { content } })], refs: { '已取得這張？': claimed, '分類清單': [J({ categories: ['餐飲'] })] } });
-    assert.strictEqual(r[0].json.ok, true); assert.strictEqual(r[0].json.body.p_upload, 'u1'); assert.strictEqual(r[0].json.body.p_lines.length, 1); assert.strictEqual(r[0].json.body.p_title, '測試銀行 老婆 的信用卡帳單');
+    assert.strictEqual(r[0].json.ok, true); assert.strictEqual(r[0].json.body.p_upload, 'u1'); assert.strictEqual(r[0].json.body.p_lines.length, 1); assert.strictEqual(r[0].json.body.p_title, '測試銀行 信用卡帳單'); assert.strictEqual(r[0].json.body.p_bank, '測試銀行');
   });
   await t('N08 整理明細：沒有明細 → ok=false 與原因', async () => {
     const r = await runCode('整理明細', { input: [J({ message: { content: '{"lines":[]}' } })], refs: { '已取得這張？': claimed, '分類清單': [J({ categories: [] })] } });

@@ -55,7 +55,7 @@ return [{ json: { body: { model: '${MODEL}', stream: false, format: 'json', opti
   code(13, '整理明細', withLogic(`const u = ${CLAIMED};
 const r = parseOllama($input.first().json, $('分類清單').first().json.categories);
 if (r.error) return [{ json: { ok: false, error: r.error } }];
-return [{ json: { ok: true, body: { p_upload: u.id, p_lines: r.lines, p_title: (r.bank ? r.bank + ' ' : '') + u.holder + ' 的信用卡帳單' } } }];`), [2640, -100], 'runOnceForAllItems'),
+return [{ json: { ok: true, body: { p_upload: u.id, p_lines: r.lines, p_bank: r.bank || null, p_title: (r.bank ? r.bank + ' ' : '') + '信用卡帳單' } } }];`), [2640, -100], 'runOnceForAllItems'),
   { parameters: { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
       conditions: [{ id: 'c1a2b3c4-0f1a-4000-8000-000000000001', leftValue: '={{ $json.ok }}', rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }], combinator: 'and' }, options: {} },
     id: id(14), name: '有明細？', type: 'n8n-nodes-base.if', typeVersion: 2.2, position: [2860, -100] },
