@@ -336,9 +336,11 @@ $('btnImport').onclick = async () => {
     const r = await run(sb.rpc('import_invoices', { p_ledger: current.id, p_invoices: list.slice(i, i + 200) }));
     for (const k in tot) tot[k] += r[k] || 0;
   }
+  // 先清掉這次的檔案再顯示「完成」：使用者看到完成後立刻選下一個檔案，不會被後面的清除動作蓋掉（12/1 desktop 修正）
+  parsed = null; $('csvFile').value = '';
   $('importInfo').textContent = `完成：新增 ${tot.inserted} 筆、已存在略過 ${tot.duplicates} 筆、金額為 0 略過 ${tot.zero_total} 筆`;
   await sb.from('import_runs').insert({ ledger_id: current.id, source: 'manual_csv', title: '手動匯入電子發票', inserted: tot.inserted, duplicates: tot.duplicates });
-  parsed = null; $('csvFile').value = ''; loadMonth(); loadImports();
+  loadMonth(); loadImports();
 };
 
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
