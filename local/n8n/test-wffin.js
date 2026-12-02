@@ -49,11 +49,45 @@ const J = (o) => ({ json: o });
     const r = await runCode('分類清單', { input: [J({ name: '餐飲' }), J({ name: '交通' })] });
     assert.deepStrictEqual(r, [J({ categories: ['餐飲', '交通'] })]);
   });
-  await t('N06 組辨識請求：圖片轉 base64、帶分類與模型', async () => {
-    const r = await runCode('組辨識請求', { refs: { '分類清單': [J({ categories: ['餐飲'] })] }, binary: Buffer.from('img') });
-    const b = r[0].json.body; assert.strictEqual(b.model, 'qwen2.5vl:7b'); assert.strictEqual(b.messages[0].images[0], Buffer.from('img').toString('base64')); assert.ok(b.messages[0].content.includes('餐飲'));
+  const claimed = [J({ id: 'u1', holder: 'Stanley', storage_path: 'L/a.jpg', kind: 'card' })];
+  const claimedInv = [J({ id: 'u2', holder: 'Stanley', storage_path: 'L/b.jpg', kind: 'invoice' })];
+  await t('N06 組辨識請求：圖片轉 base64、帶分類與模型（信用卡帳單提示）', async () => {
+    const r = await runCode('組辨識請求', { refs: { '分類清單': [J({ categories: ['餐飲'] })], '已取得這張？': claimed }, binary: Buffer.from('img') });
+    const b = r[0].json.body; assert.strictEqual(b.model, 'qwen2.5vl:7b'); assert.strictEqual(b.messages[0].images[0], Buffer.from('img').toString('base64')); assert.ok(b.messages[0].content.includes('餐飲') && b.messages[0].content.includes('信用卡帳單辨識器'));
   });
-  const claimed = [J({ id: 'u1', holder: 'Stanley', storage_path: 'L/a.jpg' })];
+  await t('N06b 組辨識請求：發票照片用發票提示（民國年換算、發票號碼規則）', async () => {
+    const r = await runCode('組辨識請求', { refs: { '分類清單': [J({ categories: ['餐飲'] })], '已取得這張？': claimedInv }, binary: Buffer.from('img') });
+    const c = r[0].json.body.messages[0].content; assert.ok(c.includes('發票辨識器') && c.includes('民國年加 1911') && c.includes('餐飲') && !c.includes('信用卡帳單辨識器'));
+  });
+  await t('N06c 提示詞不再有可被當成真值的「銀行名稱」範例', () => assert.ok(!/"bank":"銀行名稱"/.test(L.buildPrompt(['餐飲'], 'card'))));
+  await t('N09 整理明細：發票 → import_invoice_photo、民國年轉西元、號碼正規化', async () => {
+    const content = JSON.stringify({ invoices: [{ no: 'ab-12345678', date: '115/11/27', seller: '測試小吃', seller_tax_id: '12345678', total: '680', category: '餐飲', confidence: 0.9,
+      items: [{ name: '烤鵝全餐', qty: 1, price: 650, amount: 650 }, { name: '餅', qty: 1, price: 30, amount: 30 }] }] });
+    const r = await runCode('整理明細', { input: [J({ message: { content } })], refs: { '已取得這張？': claimedInv, '分類清單': [J({ categories: ['餐飲'] })] } });
+    const j = r[0].json; assert.strictEqual(j.ok, true); assert.strictEqual(j.rpc, 'import_invoice_photo'); assert.strictEqual(j.body.p_upload, 'u2');
+    const inv = j.body.p_invoices[0]; assert.strictEqual(inv.no, 'AB12345678'); assert.strictEqual(inv.date, '2026-11-27'); assert.strictEqual(inv.total, 680); assert.strictEqual(inv.items.length, 2); assert.strictEqual(inv.seller_tax_id, '12345678');
+  });
+  await t('N10 整理明細：發票沒辨識出任何一張 → ok=false 與重拍建議', async () => {
+    const r = await runCode('整理明細', { input: [J({ message: { content: '{"invoices":[{"date":"不是日期","total":0}]}' } })], refs: { '已取得這張？': claimedInv, '分類清單': [J({ categories: [] })] } });
+    assert.strictEqual(r[0].json.ok, false); assert.ok(r[0].json.error.includes('沒有辨識出任何發票'));
+  });
+  await t('L09 發票整理：無效日期或 0 元略過、金額缺時用品項加總、號碼格式不對改 null', () => {
+    const r = L.normalizeInvoices({ invoices: [{ no: '12345', date: '2026-11-01', total: 0, items: [{ name: 'a', amount: 40 }, { name: 'b', amount: 60 }] }, { date: 'x', total: 10 }, { date: '2026-11-02', total: 0 }] }, { categories: [] });
+    assert.strictEqual(r.invoices.length, 1); assert.strictEqual(r.invoices[0].total, 100); assert.strictEqual(r.invoices[0].no, null); assert.strictEqual(r.skipped, 2);
+  });
+  await t('L09b 發票整理：模型外層沒包 invoices（單張物件、陣列）也能收', () => {
+    const one = { no: 'AB-12345678', date: '2026-11-27', seller: '測試便當店', total: 710, items: [{ name: '排骨便當', qty: 1, price: 110, amount: 110 }] };
+    assert.strictEqual(L.normalizeInvoices(one, { categories: [] }).invoices.length, 1);
+    assert.strictEqual(L.normalizeInvoices([one, one], { categories: [] }).invoices.length, 2);
+    assert.strictEqual(L.normalizeInvoices({ invoices: [one] }, { categories: [] }).invoices[0].no, 'AB12345678');
+    assert.strictEqual(L.normalizeInvoices({}, { categories: [] }).invoices.length, 0);
+  });
+  await t('L10 銀行是範例文字（銀行名稱／null）→ 當作沒有', () => {
+    assert.strictEqual(L.normalize({ bank: '銀行名稱', lines: [{ date: '2026-11-03', merchant: 'x', amount: 10 }] }).bank, '');
+    assert.strictEqual(L.normalize({ bank: 'null', lines: [] }).bank, ''); assert.strictEqual(L.normalize({ bank: '測試銀行', lines: [] }).bank, '測試銀行');
+  });
+  await t('W05 匯入明細依種類呼叫不同的 RPC（網址由 $json.rpc 決定）', () => assert.ok(node('匯入明細').parameters.url.includes("$json.rpc")));
+  await t('W06 讀待辨識清單有取 kind 欄位', () => assert.ok(node('讀待辨識清單').parameters.url.includes('kind')));
   await t('N07 整理明細：正常 → ok 與 RPC 參數', async () => {
     const content = JSON.stringify({ bank: '測試銀行', statement_month: '2026-11', lines: [{ date: '11/03', merchant: '測試商店A', amount: 1200, category: '餐飲', confidence: 0.9 }] });
     const r = await runCode('整理明細', { input: [J({ message: { content } })], refs: { '已取得這張？': claimed, '分類清單': [J({ categories: ['餐飲'] })] } });

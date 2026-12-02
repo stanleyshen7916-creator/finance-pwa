@@ -1,5 +1,6 @@
-// WF-FIN-1 共用邏輯（2026-12-01）：從 local/card-import.mjs 移植的純函式，build-wffin.js 會把整份檔案內嵌進 n8n Code 節點。
-// 修改時兩邊一起改（card-import.mjs 是舊的 Windows 排程版本，WF-FIN-1 上線後停用）。不依賴任何套件。
+// WF-FIN-1 共用邏輯（2026-12-01，12/2 加發票）：從 local/card-import.mjs 移植的純函式，build-wffin.js 會把整份檔案內嵌進 n8n Code 節點。
+// 修改時兩邊一起改（card-import.mjs 是舊的 Windows 排程版本，已停用）。不依賴任何套件。
+// 兩種照片：card＝信用卡帳單（import_card_lines）、invoice＝發票（import_invoice_photo，發票號碼和 CSV 匯入共用去重）。
 const TOTAL_WORDS = /合計|總計|總額|應繳|繳款|前期|上期|最低|本期金額|小計|餘額|額度|循環利息|違約金/;
 function toAmount(v) {
   if (typeof v === 'number') return Math.round(v);
@@ -12,7 +13,7 @@ function toDate(v, refYear, refMonth) {
   let m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
   let y, mo, d;
   if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
-  else if ((m = s.match(/^(\d{2,3})[-/.](\d{1,2})[-/.](\d{1,2})$/))) { y = +m[1] + 1911; mo = +m[2]; d = +m[3]; }   // 民國年 115/11/03
+  else if ((m = s.match(/^(\d{2,3})[-/.年](\d{1,2})[-/.月](\d{1,2})/))) { y = +m[1] + 1911; mo = +m[2]; d = +m[3]; }   // 民國年 115/11/03
   else if ((m = s.match(/^(\d{1,2})[-/.月](\d{1,2})/))) { mo = +m[1]; d = +m[2]; y = refYear - (refMonth && mo > refMonth ? 1 : 0); }  // 跨年：12 月消費出現在 1 月帳單
   else return null;
   const dt = new Date(Date.UTC(y, mo - 1, d));
@@ -20,7 +21,9 @@ function toDate(v, refYear, refMonth) {
   return dt.toISOString().slice(0, 10);
 }
 const mask = s => String(s ?? '').replace(/\d[\d\s-]{7,}\d/g, '****').trim().slice(0, 60);
-// 把模型輸出整理成 import_card_lines 要的格式；去掉合計／應繳等非消費行
+// 模型有時把提示裡的範例文字當真的值（例：銀行名稱）：當作沒有
+const PLACEHOLDERS = /^(銀行名稱|銀行|XX銀行|null|N\/A|無|未知)$/i;
+// 把信用卡帳單的模型輸出整理成 import_card_lines 要的格式；去掉合計／應繳等非消費行
 function normalize(result, { now = new Date(), categories = [] } = {}) {
   const sm = String(result?.statement_month ?? '').match(/(\d{4})\D+(\d{1,2})/);
   const refYear = sm ? +sm[1] : now.getFullYear(), refMonth = sm ? +sm[2] : now.getMonth() + 1;
@@ -32,17 +35,55 @@ function normalize(result, { now = new Date(), categories = [] } = {}) {
     const conf = Math.max(0, Math.min(1, Number(ln?.confidence) || 0));
     out.push({ date, merchant, amount, category: cat, confidence: cat ? conf : 0 });
   }
-  return { bank: mask(result?.bank || '').slice(0, 20), lines: out, skipped };
+  const bank = mask(result?.bank || '').slice(0, 20);
+  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped };
 }
-function buildPrompt(categories) {
+// 把發票照片的模型輸出整理成 import_invoice_photo 要的格式
+function normalizeInvoices(result, { now = new Date(), categories = [] } = {}) {
+  const out = []; let skipped = 0;
+  const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  // 模型的 JSON 外層不一定照提示：{invoices:[…]}、直接一張發票物件、或發票陣列都接受
+  const list = Array.isArray(result?.invoices) ? result.invoices : Array.isArray(result) ? result
+    : (result && typeof result === 'object' && (result.date || result.total || result.items) ? [result] : []);
+  for (const inv of list) {
+    const date = toDate(inv?.date, now.getFullYear(), now.getMonth() + 1), total = toAmount(inv?.total ?? 0);
+    const items = (Array.isArray(inv?.items) ? inv.items : []).map(it => ({
+      name: String(it?.name ?? '').trim().slice(0, 80), qty: num(it?.qty), price: num(it?.price), amount: toAmount(it?.amount),
+    })).filter(it => it.name && Number.isFinite(it.amount));
+    const sum = items.reduce((a, i) => a + i.amount, 0);
+    if (!date || !(total > 0 || sum > 0)) { skipped++; continue; }
+    const no = String(inv?.no ?? '').replace(/[\s-]/g, '').toUpperCase();
+    const seller = mask(inv?.seller);
+    out.push({
+      no: /^[A-Z]{2}\d{8}$/.test(no) ? no : null, date, seller: PLACEHOLDERS.test(seller) ? '' : seller,
+      seller_tax_id: /^\d{8}$/.test(String(inv?.seller_tax_id ?? '').trim()) ? String(inv.seller_tax_id).trim() : null,
+      total: total > 0 ? total : sum, category: categories.includes(inv?.category) ? inv.category : null,
+      confidence: Math.max(0, Math.min(1, Number(inv?.confidence) || 0)), items,
+    });
+  }
+  return { invoices: out, skipped };
+}
+function buildPrompt(categories, kind = 'card') {
+  if (kind === 'invoice') {
+    return `你是台灣發票辨識器。圖片是一張或多張發票或消費收據（電子發票證明聯、發票明細、手開發票）。
+只回傳 JSON：{"invoices":[{"no":發票號碼字串或 null,"date":"YYYY-MM-DD","seller":店家名稱,"seller_tax_id":8 位數統一編號字串或 null,"total":總計金額數字,"category":分類或 null,"confidence":0到1,"items":[{"name":品名,"qty":數量,"price":單價,"amount":小計}]}]}
+規則：
+1. no 是 2 個英文字母＋8 位數字（例：AB-12345678 寫成 AB12345678）；看不清楚或沒有就填 null。
+2. date 一律用西元 YYYY-MM-DD。發票上常是民國年（115 年 11 月 27 日 ＝ 2026-11-27）：民國年加 1911。
+3. total 是發票上的「總計」（含稅應付金額），數字，不含逗號與貨幣符號。
+4. items 列出每個品項；折扣、折讓用負數；看不清楚的品項略過，不要猜。沒有品項明細就給空陣列。
+5. category 只能從這些選一個，不確定就填 null：${categories.join('、')}。confidence 是你對分類的把握。
+6. 同一張圖有好幾張發票就都列出來。不要輸出信用卡號、載具條碼、買方統編。`;
+  }
   return `你是信用卡帳單辨識器。圖片是一張台灣信用卡帳單（紙本照片或 Email 截圖）。
-只回傳 JSON：{"bank":"銀行名稱","statement_month":"YYYY-MM","lines":[{"date":"YYYY-MM-DD 或 MM/DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}
+只回傳 JSON：{"bank":銀行名稱字串或 null,"statement_month":"YYYY-MM","lines":[{"date":"YYYY-MM-DD 或 MM/DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}
 規則：
 1. 只列「消費明細」的每一行；不要列本期應繳、最低應繳、前期餘額、繳款、合計、利息、額度。
 2. amount：消費為正數，退款／折抵為負數，不含逗號與貨幣符號。
 3. date 用消費日（不是入帳日）。
 4. category 只能從這些選一個，不確定就填 null：${categories.join('、')}。confidence 是你對分類的把握。
-5. 不要輸出卡號。看不清楚的行直接略過，不要猜金額。`;
+5. bank 是帳單上的銀行名稱；看不出來就填 null，不要自己編。
+6. 不要輸出卡號。看不清楚的行直接略過，不要猜金額。`;
 }
 // 從待處理清單挑下一張：有「處理中」（未逾時）就不挑，確保同一時間只辨識一張
 function pickNext(rows, ollamaOk) {
@@ -50,14 +91,19 @@ function pickNext(rows, ollamaOk) {
   if (!ollamaOk) return { skip: 'Ollama 未就緒，下次再試' };
   if (list.some(r => r.status === 'processing')) return { skip: '已有一張辨識中' };
   const next = list.find(r => r.status === 'pending');
-  return next ? { next } : { skip: '沒有待辨識的帳單' };
+  return next ? { next } : { skip: '沒有待辨識的照片' };
 }
-// 解析 Ollama /api/chat 回應並整理
-function parseOllama(resp, categories, now = new Date()) {
+// 解析 Ollama /api/chat 回應並整理（kind：card＝信用卡帳單、invoice＝發票）
+function parseOllama(resp, categories, now = new Date(), kind = 'card') {
   let raw;
   try { raw = JSON.parse(resp?.message?.content || '{}'); } catch (e) { return { error: '模型輸出不是 JSON' }; }
+  if (kind === 'invoice') {
+    const r = normalizeInvoices(raw, { categories, now });
+    if (!r.invoices.length) return { error: '沒有辨識出任何發票（請重拍：完整、清楚、不反光，要看得到日期與總計）', skipped: r.skipped };
+    return r;
+  }
   const r = normalize(raw, { categories, now });
   if (!r.lines.length) return { error: '沒有辨識出任何消費明細（請重拍：完整、清楚、不反光）', skipped: r.skipped };
   return r;
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { toAmount, toDate, mask, normalize, buildPrompt, pickNext, parseOllama, TOTAL_WORDS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { toAmount, toDate, mask, normalize, normalizeInvoices, buildPrompt, pickNext, parseOllama, TOTAL_WORDS, PLACEHOLDERS };

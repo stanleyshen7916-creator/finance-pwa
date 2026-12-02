@@ -18,7 +18,7 @@ let tx = [
   { id: 'T2', amount: -850, occurred_on: today, note: '測試商店X', merchant: '測試商店X', source: 'card', category_id: null, needs_review: true, bank: '測試銀行' },
   { id: 'T3', amount: 30000, occurred_on: today, note: '薪水', merchant: null, source: 'manual', category_id: CAT_SALARY, needs_review: false, bank: null },
 ];
-const patches = [], inserts = [], rules = [];
+const patches = [], inserts = [], rules = [], uploads = [];
 let passed = 0, failed = 0, seq = 0;
 const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  實際：' + JSON.stringify(got))); };
 
@@ -40,6 +40,8 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p === '/rest/v1/ledgers') return json([{ id: LEDGER, name: '我的記帳' }]);
     if (p === '/rest/v1/categories') return json([{ id: CAT_FOOD, name: '餐飲', kind: 'expense', icon: '🍜', sort: 1 }, { id: CAT_SHOP, name: '購物', kind: 'expense', icon: '🛍️', sort: 3 }, { id: CAT_SALARY, name: '薪資', kind: 'income', icon: '💰', sort: 1 }]);
     if (p === '/rest/v1/keyword_rules') { if (m === 'POST') { rules.push(JSON.parse(req.postData())); return json([]); } return json([]); }
+    if (p.startsWith('/storage/v1/object/')) return json({ Key: p.slice(19) });
+    if (p === '/rest/v1/statement_uploads') { if (m === 'POST') { uploads.push(JSON.parse(req.postData())); return json([]); } return json(uploads.map((u, i) => ({ ...u, status: 'pending', error: null, created_at: '2026-12-02T08:18:00' }))); }
     if (p.startsWith('/rest/v1/rpc/')) return json([]);
     if (p === '/rest/v1/transactions') {
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
@@ -132,6 +134,17 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     await page.click('#edDel'); await closed();
     await page.waitForFunction(() => !document.querySelector('#recent li.tx[data-id="T1"]'));
     check('修改視窗裡刪除後列表少一筆', !tx.some(t => t.id === 'T1'));
+    // 7b. 上傳：信用卡帳單與發票各有按鈕，送出的 kind 不同
+    await page.click('nav button[data-tab="tabImport"]');
+    check('匯入頁有「拍信用卡帳單」與「拍發票」兩個按鈕', (await page.locator('#uploadBox .upl span').allTextContents()).join('|').includes('信用卡帳單') && (await page.locator('#uploadBox .upl span').allTextContents()).join('|').includes('發票'));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    await page.setInputFiles('#invFiles', { name: 'inv.png', mimeType: 'image/png', buffer: png });
+    await page.waitForFunction(() => document.getElementById('uploadInfo').textContent.includes('已上傳 1 張發票'), null, { timeout: 8000 }).catch(() => {});
+    check('發票上傳送出 kind=invoice、holder、帳本', uploads.length === 1 && uploads[0].kind === 'invoice' && uploads[0].ledger_id === LEDGER && uploads[0].holder === 'Stanley' && uploads[0].storage_path.startsWith(LEDGER + '/') && uploads[0].storage_path.endsWith('.jpg'), uploads);
+    await page.setInputFiles('#billFiles', { name: 'bill.png', mimeType: 'image/png', buffer: png });
+    await page.waitForFunction(() => document.getElementById('uploadInfo').textContent.includes('信用卡帳單'), null, { timeout: 8000 }).catch(() => {});
+    check('信用卡帳單上傳送出 kind=card', uploads.length === 2 && uploads[1].kind === 'card', uploads);
+    check('上傳紀錄標示「發票照片」與「帳單照片」', (await page.textContent('#uploads')).includes('發票照片') && (await page.textContent('#uploads')).includes('帳單照片'));
     // 8. 版本一致、有新版時頂端提示
     const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);
