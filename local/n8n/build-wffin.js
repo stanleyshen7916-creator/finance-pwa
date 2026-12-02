@@ -32,7 +32,7 @@ const nodes = [
     `={{ '${SUPA}/rest/v1/statement_uploads?status=eq.processing&or=(processed_at.is.null,processed_at.lt.' + encodeURIComponent($now.minus({ minutes: ${STALE_MIN} }).toUTC().toISO()) + ')' }}`,
     [220, 0], { headers: [{ name: 'Prefer', value: 'return=minimal' }], body: JSON.stringify({ status: 'pending' }) }, { alwaysOutputData: true }),
   { parameters: { url: `${OLLAMA}/api/tags`, options: { timeout: 10000 } }, id: id(3), name: '檢查 Ollama', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [440, 0], onError: 'continueRegularOutput', alwaysOutputData: true },
-  supa(4, '讀待辨識清單', 'GET', `${SUPA}/rest/v1/statement_uploads?status=in.(pending,processing)&order=created_at&limit=50&select=id,ledger_id,holder,storage_path,status`,
+  supa(4, '讀待辨識清單', 'GET', `${SUPA}/rest/v1/statement_uploads?status=in.(pending,processing)&order=created_at&limit=50&select=id,ledger_id,holder,storage_path,status,kind`,
     [660, 0], {}, { alwaysOutputData: true }),
   code(5, '挑下一張', withLogic(`const h = $('檢查 Ollama').first().json || {};
 const ollamaOk = !h.error && Array.isArray(h.models) && h.models.some(m => String(m.name || m.model || '').startsWith('${MODEL}'));
@@ -48,18 +48,22 @@ return rows.length ? [{ json: rows[0] }] : [];`, [1320, 0], 'runOnceForAllItems'
   supa(10, '下載圖片', 'GET', `={{ '${SUPA}/storage/v1/object/statements/' + ${CLAIMED}.storage_path }}`, [1980, 0], { file: true, timeout: 60000 }, { onError: 'continueErrorOutput' }),
   code(11, '組辨識請求', withLogic(`const buf = await this.helpers.getBinaryDataBuffer(0, 'data');
 const cats = $('分類清單').first().json.categories;
+const kind = ${CLAIMED}.kind || 'card';
 return [{ json: { body: { model: '${MODEL}', stream: false, format: 'json', options: { temperature: 0 }, keep_alive: '5m',
-  messages: [{ role: 'user', content: buildPrompt(cats), images: [buf.toString('base64')] }] } } }];`), [2200, -100], 'runOnceForAllItems'),
+  messages: [{ role: 'user', content: buildPrompt(cats, kind), images: [buf.toString('base64')] }] } } }];`), [2200, -100], 'runOnceForAllItems'),
   { parameters: { method: 'POST', url: `${OLLAMA}/api/chat`, sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}', options: { timeout: 900000 } },
     id: id(12), name: 'Ollama 視覺辨識', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [2420, -100], onError: 'continueErrorOutput' },
   code(13, '整理明細', withLogic(`const u = ${CLAIMED};
-const r = parseOllama($input.first().json, $('分類清單').first().json.categories);
+const kind = u.kind || 'card';
+const r = parseOllama($input.first().json, $('分類清單').first().json.categories, new Date(), kind);
 if (r.error) return [{ json: { ok: false, error: r.error } }];
-return [{ json: { ok: true, body: { p_upload: u.id, p_lines: r.lines, p_bank: r.bank || null, p_title: (r.bank ? r.bank + ' ' : '') + '信用卡帳單' } } }];`), [2640, -100], 'runOnceForAllItems'),
+// 發票照片 → import_invoice_photo；信用卡帳單 → import_card_lines
+if (kind === 'invoice') return [{ json: { ok: true, rpc: 'import_invoice_photo', body: { p_upload: u.id, p_invoices: r.invoices } } }];
+return [{ json: { ok: true, rpc: 'import_card_lines', body: { p_upload: u.id, p_lines: r.lines, p_bank: r.bank || null, p_title: (r.bank ? r.bank + ' ' : '') + '信用卡帳單' } } }];`), [2640, -100], 'runOnceForAllItems'),
   { parameters: { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
       conditions: [{ id: 'c1a2b3c4-0f1a-4000-8000-000000000001', leftValue: '={{ $json.ok }}', rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }], combinator: 'and' }, options: {} },
     id: id(14), name: '有明細？', type: 'n8n-nodes-base.if', typeVersion: 2.2, position: [2860, -100] },
-  supa(15, '匯入明細', 'POST', `${SUPA}/rest/v1/rpc/import_card_lines`, [3080, -200], { body: '={{ JSON.stringify($json.body) }}', timeout: 60000 }, { onError: 'continueErrorOutput' }),
+  supa(15, '匯入明細', 'POST', `={{ '${SUPA}/rest/v1/rpc/' + $json.rpc }}`, [3080, -200], { body: '={{ JSON.stringify($json.body) }}', timeout: 60000 }, { onError: 'continueErrorOutput' }),
   supa(16, '刪除圖片', 'DELETE', `={{ '${SUPA}/storage/v1/object/statements/' + ${CLAIMED}.storage_path }}`, [3300, -260], {}, { onError: 'continueRegularOutput' }),
   supa(17, '標記失敗', 'PATCH', `={{ '${SUPA}/rest/v1/statement_uploads?id=eq.' + ${CLAIMED}.id + '&status=eq.processing' }}`, [3300, 120],
     { headers: [{ name: 'Prefer', value: 'return=minimal' }],

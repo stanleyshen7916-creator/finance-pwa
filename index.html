@@ -70,6 +70,7 @@ li.dayhead:first-child{padding-top:4px}
 .legend li.sel{background:#eef2ff}.legend .lname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.legend .lamt{min-width:64px;text-align:right}.legend .chev{color:var(--mute);width:14px;text-align:center}
 #catDetail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}#catDetail .cat-head{padding:8px 0}
 /* 匯入 */
+.upl2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.upl{display:block}
 .upl span{display:block;text-align:center;padding:18px;border:2px dashed #c7d2fe;border-radius:16px;color:var(--pri);font-weight:700;background:#f5f7ff}
 #uploads li .err{font-size:13px;color:var(--exp);margin-top:4px}
 /* 底部分頁 */
@@ -158,8 +159,11 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <!-- 匯入 -->
   <div class="tab hidden" id="tabImport">
     <div id="uploadBox" class="card"><h2>📷 上傳信用卡帳單</h2>
-      <label class="upl" style="display:block"><input id="billFiles" type="file" accept="image/*" multiple style="display:none"><span>＋ 拍照或選截圖（可多張）</span></label>
-      <p class="muted" id="uploadInfo">電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。辨識完照片會刪除。</p>
+            <div class="upl2">
+        <label class="upl"><input id="billFiles" type="file" accept="image/*" multiple style="display:none"><span>💳 拍信用卡帳單</span></label>
+        <label class="upl"><input id="invFiles" type="file" accept="image/*" multiple style="display:none"><span>🧾 拍發票</span></label>
+      </div>
+      <p class="muted" id="uploadInfo">可多張。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。辨識完照片會刪除。發票有號碼的，和 CSV 匯入的同一張不會重複。</p>
       <ul id="uploads"></ul></div>
     <div class="card"><h2>📥 匯入紀錄</h2><ul id="importRuns"></ul></div>
     <div id="importBox" class="card"><details><summary>手動匯入電子發票 CSV ›</summary>
@@ -205,6 +209,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=14"></script>
-<script type="module" src="app.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script type="module" src="app.js?v=15"></script>
 </body></html>

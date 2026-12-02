@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=14';
-import { parse as parseSentence } from './nl-parse.js?v=14';
+import { parseInvoiceCsv } from './invoice-import.js?v=15';
+import { parse as parseSentence } from './nl-parse.js?v=15';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -155,14 +155,14 @@ async function loadReview() {
 }
 function txRow(t, withDate = false) {
   const c = catOf(t), title = t.merchant || t.note || c?.name || '未分類';
-  const src = t.source === 'card' ? `💳 ${t.bank || '信用卡'}` : t.source === 'csv' ? '🧾 發票' : '';
+  const src = t.source === 'card' ? `💳 ${t.bank || '信用卡'}` : t.source === 'csv' ? '🧾 發票' : t.source === 'ocr' ? '🧾 發票（照片）' : '';
   const catName = c ? c.name : '未分類';
   const sub = [withDate ? relDate(t.occurred_on) : '', catName === title ? '' : catName, src].filter(Boolean).join('・');   // 說明就是分類名稱時不重複顯示
   return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div class="tt">${esc(title)}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
       <div class="muted">${esc(sub)}</div></span>
       <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b><span class="chev">›</span></li>`;
 }
-const FILTERS = { all: () => true, expense: t => t.amount < 0, income: t => t.amount > 0, review: () => true, card: t => t.source === 'card', csv: t => t.source === 'csv' };
+const FILTERS = { all: () => true, expense: t => t.amount < 0, income: t => t.amount > 0, review: () => true, card: t => t.source === 'card', csv: t => t.source === 'csv' || t.source === 'ocr' };   // 發票：CSV 匯入＋照片辨識
 function renderList() {
   const q = $('lq').value.trim().toLowerCase(), isReview = listFilter === 'review';
   show('lNav', !isReview); show('lAllNote', isReview);
@@ -217,7 +217,7 @@ function openSheet(id) {
   setEdDate(t ? t.occurred_on : ymd(new Date()));
   $('edText').value = t ? (t.merchant || t.note || '') : '';
   $('edText').placeholder = t?.merchant ? '商店名稱' : '例：午餐、加油（可不填）';
-  $('edSrc').textContent = t?.source === 'card' ? `來源：信用卡帳單${t.bank ? '（' + t.bank + '）' : ''}` : t?.source === 'csv' ? '來源：電子發票' : '';
+  $('edSrc').textContent = t?.source === 'card' ? `來源：信用卡帳單${t.bank ? '（' + t.bank + '）' : ''}` : t?.source === 'csv' ? '來源：電子發票' : t?.source === 'ocr' ? '來源：發票照片' : '';
   show('edDel', !!t); $('edSave').textContent = t ? '儲存修改' : '記下來';
   setEdKind(t && t.amount > 0 ? 'income' : 'expense');
   $('editDlg').showModal();
@@ -318,10 +318,10 @@ $('legend').onclick = toggleCat; $('donut').onclick = toggleCat;
 // ===== 匯入紀錄＋手動 CSV =====
 async function loadImports() {
   if (!current) return;
-  const ups = await run(sb.from('statement_uploads').select('status,error,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
+  const ups = await run(sb.from('statement_uploads').select('status,error,created_at,kind').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
   const ST = { pending: ['⏳ 等待辨識', ''], processing: ['🔄 辨識中', ''], done: ['✅ 已匯入', 'ok'], failed: ['❌ 失敗', 'bad'] };
   const when = s => `${md(s.slice(0, 10))} ${s.slice(11, 16)}`;
-  $('uploads').innerHTML = ups.map(u => `<li><div class="row"><span style="flex:1">💳 帳單照片　<span class="muted">${when(u.created_at)}</span></span>
+  $('uploads').innerHTML = ups.map(u => `<li><div class="row"><span style="flex:1">${u.kind === 'invoice' ? '🧾 發票照片' : '💳 帳單照片'}　<span class="muted">${when(u.created_at)}</span></span>
     <span class="tag ${(ST[u.status] || [])[1] || ''}">${(ST[u.status] || [u.status])[0]}</span></div>${u.status === 'failed' && u.error ? `<div class="err">${esc(u.error)}</div>` : ''}</li>`).join('');
   const rs = await run(sb.from('import_runs').select('source,period,title,inserted,duplicates,needs_review,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(30));
   const icon = { card: '💳', invoice: '🧾', manual_csv: '📄' };
@@ -338,7 +338,8 @@ async function toJpeg(file) {
     return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
   } catch { return file; }   // 解不開就原檔上傳
 }
-$('billFiles').onchange = async e => {
+// 上傳照片（信用卡帳單／發票）：兩個按鈕共用，差別只在 kind；n8n 依 kind 用不同的辨識提示與匯入方式
+const uploadPhotos = kind => async e => {
   const files = [...e.target.files]; if (!files.length) return;
   let ok = 0;
   for (const [i, f] of files.entries()) {
@@ -346,12 +347,13 @@ $('billFiles').onchange = async e => {
     const blob = await toJpeg(f), path = `${current.id}/${crypto.randomUUID()}.jpg`;
     const { error } = await sb.storage.from('statements').upload(path, blob, { contentType: 'image/jpeg' });
     if (error) { toast('上傳失敗：' + error.message); continue; }
-    await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder: UPLOAD_HOLDER, storage_path: path })); ok++;
+    await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder: UPLOAD_HOLDER, storage_path: path, kind })); ok++;
   }
   e.target.value = '';
-  $('uploadInfo').textContent = `已上傳 ${ok} 張。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。`;
+  $('uploadInfo').textContent = `已上傳 ${ok} 張${kind === 'invoice' ? '發票' : '信用卡帳單'}。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。`;
   if (ok) toast(`已上傳 ${ok} 張 📷`); loadImports();
 };
+$('billFiles').onchange = uploadPhotos('card'); $('invFiles').onchange = uploadPhotos('invoice');
 
 $('csvFile').onchange = async e => {
   const file = e.target.files[0]; parsed = null; $('btnImport').disabled = true; if (!file) return;
@@ -380,7 +382,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v14'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v15'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
