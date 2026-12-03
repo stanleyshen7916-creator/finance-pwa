@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=21';
-import { parse as parseSentence } from './nl-parse.js?v=21';
+import { parseInvoiceCsv } from './invoice-import.js?v=22';
+import { parse as parseSentence } from './nl-parse.js?v=22';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -156,6 +156,7 @@ async function loadMonth() {
   $('top5').innerHTML = txs.filter(t => t.amount < 0).sort((a, b) => a.amount - b.amount || b.occurred_on.localeCompare(a.occurred_on)).slice(0, 5)
     .map((t, i) => txRow(t, true, i + 1)).join('') || '<li class="empty">本月還沒有支出</li>';
   $('recent').innerHTML = txs.slice(0, 5).map(t => txRow(t, true)).join('') || '<li class="empty">還沒有帳目，上面輸入第一筆吧 ✨</li>';
+  drawCatMgr();
   if (listFilter === 'review') await loadReview(); else renderList();
 }
 async function loadReview() {
@@ -205,6 +206,32 @@ const onTx = e => { const li = e.target.closest('li.tx[data-id]'); if (li) openS
 $('txList').onclick = onTx; $('recent').onclick = onTx; $('top5').onclick = onTx; $('catDetail').addEventListener('click', onTx);
 async function afterChange() { await loadMonth(); if (!$('tabChart').classList.contains('hidden')) await loadCharts(); }
 
+// ===== 分類管理（「我的」分頁）：改分類的名稱和圖示 =====
+// 帳目和關鍵字規則都是用分類編號連結，改名後原本的帳目、規則、統計會自動跟著新名稱。
+let catEditing = null;
+function drawCatMgr() {
+  const row = c => c.id === catEditing
+    ? `<li class="row" data-cid="${c.id}"><input data-f="icon" maxlength="2" value="${esc(c.icon || '')}" aria-label="圖示" style="width:52px;flex:none;text-align:center"><input data-f="name" maxlength="10" value="${esc(c.name)}" aria-label="分類名稱"><button type="button" data-save>儲存</button><button type="button" class="ghost" data-cancel>取消</button></li>`
+    : `<li class="row" data-cid="${c.id}"><span style="font-size:20px">${esc(c.icon || '🏷️')}</span><span style="flex:1">${esc(c.name)}</span><button class="link" type="button" data-edit>改名</button></li>`;
+  const part = (k, title) => { const list = cats.filter(c => c.kind === k); return list.length ? `<li class="muted" style="font-size:12px;margin-top:6px">${title}</li>` + list.map(row).join('') : ''; };
+  $('catMgr').innerHTML = part('expense', '支出分類') + part('income', '收入分類');
+}
+$('catMgr').onclick = async e => {
+  const li = e.target.closest('li[data-cid]'); if (!li) return; const c = cats.find(x => x.id === li.dataset.cid); if (!c) return;
+  if (e.target.closest('[data-edit]')) { catEditing = c.id; drawCatMgr(); $('catMgr').querySelector(`li[data-cid="${c.id}"] [data-f="name"]`)?.focus(); return; }
+  if (e.target.closest('[data-cancel]')) { catEditing = null; drawCatMgr(); return; }
+  if (!e.target.closest('[data-save]')) return;
+  const name = li.querySelector('[data-f="name"]').value.trim(), icon = li.querySelector('[data-f="icon"]').value.trim() || '🏷️';
+  if (!name) return toast('請輸入分類名稱');
+  if (cats.some(x => x.id !== c.id && x.kind === c.kind && x.name === name)) return toast('已有同名的分類');
+  if (name === c.name && icon === c.icon) { catEditing = null; drawCatMgr(); return; }
+  e.target.closest('[data-save]').disabled = true;
+  try {
+    await run(sb.from('categories').update({ name, icon }).eq('id', c.id));
+    c.name = name; c.icon = icon; catEditing = null; drawCatMgr(); toast(`已更新分類「${name}」`);
+    loadMonth().catch(() => {});   // 首頁／明細／統計的分類名稱同步更新
+  } catch (err) { e.target.closest('[data-save]').disabled = false; }
+};
 // ===== 記一筆／修改帳目（同一個底部視窗）=====
 // 修改存檔後「待確認」自動解除；信用卡／發票帳目改了分類，會把商店名稱記成關鍵字規則，之後匯入同一家店直接用這個分類。
 let editing = null, edKind = 'expense', edCat = null;
@@ -250,7 +277,7 @@ $('ncSave').onclick = async () => {
   try {
     const sorts = cats.filter(c => c.kind === edKind && c.sort < 99).map(c => c.sort);
     const row = await run(sb.from('categories').insert({ ledger_id: current.id, name, kind: edKind, icon, sort: (sorts.length ? Math.max(...sorts) : 0) + 1 }).select('id,name,kind,icon,sort').single());
-    cats.push(row); cats.sort((a, b) => a.sort - b.sort); edCat = row.id;
+    cats.push(row); cats.sort((a, b) => a.sort - b.sort); edCat = row.id; drawCatMgr();
     show('newCat', false); $('ncName').value = ''; drawCats(); toast(`已新增分類「${name}」`);
   } catch (err) { toast('新增分類失敗：' + (err.message || err)); }
   $('ncSave').disabled = false;
@@ -414,7 +441,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v21'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v22'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {

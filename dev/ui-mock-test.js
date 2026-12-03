@@ -18,7 +18,7 @@ let tx = [
   { id: 'T2', amount: -850, occurred_on: today, note: '測試商店X', merchant: '測試商店X', source: 'card', category_id: null, needs_review: true, bank: '測試銀行' },
   { id: 'T3', amount: 30000, occurred_on: today, note: '薪水', merchant: null, source: 'manual', category_id: CAT_SALARY, needs_review: false, bank: null },
 ];
-const patches = [], inserts = [], rules = [], uploads = [], newCats = [];
+const patches = [], inserts = [], rules = [], uploads = [], newCats = [], catPatches = [];
 let passed = 0, failed = 0, seq = 0;
 const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  實際：' + JSON.stringify(got))); };
 
@@ -38,6 +38,7 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     const json = (b, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(b) });
     if (p.startsWith('/auth/')) return json({ ...session.user });
     if (p === '/rest/v1/ledgers') return json([{ id: LEDGER, name: '我的記帳' }]);
+    if (p === '/rest/v1/categories' && m === 'PATCH') { catPatches.push({ q: u.search, body: JSON.parse(req.postData()) }); return json([]); }
     if (p === '/rest/v1/categories' && m === 'POST') { const b = JSON.parse(req.postData()); newCats.push(b); return json({ id: 'CNEW' + newCats.length, ...b }); }
     if (p === '/rest/v1/categories') return json([{ id: CAT_FOOD, name: '餐飲', kind: 'expense', icon: '🍜', sort: 1 }, { id: CAT_SHOP, name: '購物', kind: 'expense', icon: '🛍️', sort: 3 }, { id: CAT_SALARY, name: '薪資', kind: 'income', icon: '💰', sort: 1 }]);
     if (p === '/rest/v1/keyword_rules') { if (m === 'POST') { rules.push(JSON.parse(req.postData())); return json([]); } return json([]); }
@@ -132,6 +133,18 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     const rankAmts = await page.evaluate(() => [...document.querySelectorAll('#top5 li.tx b')].map(b => Number(b.textContent.replace(/[^0-9]/g, ''))));
     check('分析頁有消費排行，最多 5 筆，金額由大到小', rankAmts.length >= 1 && rankAmts.length <= 5 && rankAmts.every((v, i) => i === 0 || rankAmts[i - 1] >= v), JSON.stringify(rankAmts));
     check('排行第一名帶 🥇', (await page.textContent('#top5 li.tx .tt')).includes('🥇'));
+    // 5c. 分類管理（「我的」分頁）：改名與圖示
+    await page.click('nav button[data-tab="tabBook"]');
+    check('分類管理列出分類（含餐飲、薪資）', await page.locator('#catMgr li[data-cid] >> text=餐飲').count() === 1 && await page.locator('#catMgr li[data-cid] >> text=薪資').count() === 1);
+    await page.click('#catMgr li[data-cid="' + CAT_FOOD + '"] [data-edit]');
+    await page.fill('#catMgr li[data-cid="' + CAT_FOOD + '"] [data-f="name"]', '吃飯'); await page.fill('#catMgr li[data-cid="' + CAT_FOOD + '"] [data-f="icon"]', '🍙');
+    await page.click('#catMgr [data-save]');
+    await page.waitForFunction(() => document.querySelector('#catMgr li[data-cid] [data-edit]') && [...document.querySelectorAll('#catMgr li span')].some(x => x.textContent === '吃飯'), null, { timeout: 5000 });
+    check('改名送出：PATCH 名稱＋圖示，指向該分類', catPatches.length === 1 && catPatches[0].body.name === '吃飯' && catPatches[0].body.icon === '🍙' && catPatches[0].q.includes(CAT_FOOD), JSON.stringify(catPatches));
+    check('改名後列表顯示新圖示', (await page.textContent('#catMgr li[data-cid="' + CAT_FOOD + '"]')).includes('🍙'));
+    await page.click('#catMgr li[data-cid="' + CAT_SHOP + '"] [data-edit]'); await page.fill('#catMgr li[data-cid="' + CAT_SHOP + '"] [data-f="name"]', '吃飯'); await page.click('#catMgr [data-save]');
+    check('同名分類不會送出改名', catPatches.length === 1);
+    await page.click('#catMgr [data-cancel]');
     // 6. 首頁「用表單輸入」→ 切收入：分類格只剩收入分類
     await page.click('nav button[data-tab="tabHome"]'); await page.click('#btnManual'); await page.waitForSelector('#editDlg[open]');
     await page.click('#edInc');
