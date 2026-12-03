@@ -32,7 +32,7 @@ const nodes = [
     `={{ '${SUPA}/rest/v1/statement_uploads?status=eq.processing&or=(processed_at.is.null,processed_at.lt.' + encodeURIComponent($now.minus({ minutes: ${STALE_MIN} }).toUTC().toISO()) + ')' }}`,
     [220, 0], { headers: [{ name: 'Prefer', value: 'return=minimal' }], body: JSON.stringify({ status: 'pending' }) }, { alwaysOutputData: true }),
   { parameters: { url: `${OLLAMA}/api/tags`, options: { timeout: 10000 } }, id: id(3), name: '檢查 Ollama', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [440, 0], onError: 'continueRegularOutput', alwaysOutputData: true },
-  supa(4, '讀待辨識清單', 'GET', `${SUPA}/rest/v1/statement_uploads?status=in.(pending,processing)&order=created_at&limit=50&select=id,ledger_id,holder,storage_path,status,kind`,
+  supa(4, '讀待辨識清單', 'GET', `${SUPA}/rest/v1/statement_uploads?status=in.(pending,processing)&order=created_at&limit=50&select=id,ledger_id,holder,storage_path,status,kind,retries`,
     [660, 0], {}, { alwaysOutputData: true }),
   code(5, '挑下一張', withLogic(`const h = $('檢查 Ollama').first().json || {};
 const ollamaOk = !h.error && Array.isArray(h.models) && h.models.some(m => String(m.name || m.model || '').startsWith('${MODEL}'));
@@ -67,7 +67,7 @@ return [{ json: { ok: true, rpc: 'import_card_lines', body: { p_upload: u.id, p_
   supa(16, '刪除圖片', 'DELETE', `={{ '${SUPA}/storage/v1/object/statements/' + ${CLAIMED}.storage_path }}`, [3300, -260], {}, { onError: 'continueRegularOutput' }),
   supa(17, '標記失敗', 'PATCH', `={{ '${SUPA}/rest/v1/statement_uploads?id=eq.' + ${CLAIMED}.id + '&status=eq.processing' }}`, [3300, 120],
     { headers: [{ name: 'Prefer', value: 'return=minimal' }],
-      body: `={{ ($prevNode.name === 'Ollama 視覺辨識' && /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED/i.test(String(($json.error && $json.error.message) || $json.error || ''))) ? JSON.stringify({ status: 'pending', error: null }) : JSON.stringify({ status: 'failed', error: (($prevNode.name === '下載圖片' ? '下載圖片失敗（圖片不存在或已刪除）：' : $prevNode.name === 'Ollama 視覺辨識' ? '本機辨識失敗（Ollama）：' : $prevNode.name === '匯入明細' ? '匯入帳本失敗：' : '') + String(typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || 'n8n 處理失敗'))).slice(0, 200) }) }}` }),  // Ollama 逾時／連不上＝暫時狀況（排隊或模型換入），放回待辨識下次再試；其他錯誤仍標失敗
+      body: `={{ ($prevNode.name === 'Ollama 視覺辨識' && /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED/i.test(String(($json.error && $json.error.message) || $json.error || ''))) ? (((${CLAIMED}.retries || 0) + 1 >= 3) ? JSON.stringify({ status: 'failed', retries: (${CLAIMED}.retries || 0) + 1, error: ('本機辨識連續逾時 3 次（Ollama 太忙或沒回應）。原圖還在，可改回待辨識重跑').slice(0, 200) }) : JSON.stringify({ status: 'pending', retries: (${CLAIMED}.retries || 0) + 1, error: null })) : JSON.stringify({ status: 'failed', error: (($prevNode.name === '下載圖片' ? '下載圖片失敗（圖片不存在或已刪除）：' : $prevNode.name === 'Ollama 視覺辨識' ? '本機辨識失敗（Ollama）：' : $prevNode.name === '匯入明細' ? '匯入帳本失敗：' : '') + String(typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || 'n8n 處理失敗'))).slice(0, 200) }) }}` }),  // Ollama 逾時／連不上＝暫時狀況（排隊或模型換入），放回待辨識下次再試；其他錯誤仍標失敗
 ];
 const to = (node) => ({ node, type: 'main', index: 0 });
 const connections = {

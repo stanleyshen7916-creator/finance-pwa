@@ -102,7 +102,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "https://kvffithbxqstrpbausbo.supabase.co/rest/v1/statement_uploads?status=in.(pending,processing)&order=created_at&limit=50&select=id,ledger_id,holder,storage_path,status,kind",
+        "url": "https://kvffithbxqstrpbausbo.supabase.co/rest/v1/statement_uploads?status=in.(pending,processing)&order=created_at&limit=50&select=id,ledger_id,holder,storage_path,status,kind,retries",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "supabaseApi",
         "sendHeaders": true,
@@ -498,7 +498,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ ($prevNode.name === 'Ollama 視覺辨識' && /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED/i.test(String(($json.error && $json.error.message) || $json.error || ''))) ? JSON.stringify({ status: 'pending', error: null }) : JSON.stringify({ status: 'failed', error: (($prevNode.name === '下載圖片' ? '下載圖片失敗（圖片不存在或已刪除）：' : $prevNode.name === 'Ollama 視覺辨識' ? '本機辨識失敗（Ollama）：' : $prevNode.name === '匯入明細' ? '匯入帳本失敗：' : '') + String(typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || 'n8n 處理失敗'))).slice(0, 200) }) }}",
+        "jsonBody": "={{ ($prevNode.name === 'Ollama 視覺辨識' && /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED/i.test(String(($json.error && $json.error.message) || $json.error || ''))) ? ((($('已取得這張？').first().json.retries || 0) + 1 >= 3) ? JSON.stringify({ status: 'failed', retries: ($('已取得這張？').first().json.retries || 0) + 1, error: ('本機辨識連續逾時 3 次（Ollama 太忙或沒回應）。原圖還在，可改回待辨識重跑').slice(0, 200) }) : JSON.stringify({ status: 'pending', retries: ($('已取得這張？').first().json.retries || 0) + 1, error: null })) : JSON.stringify({ status: 'failed', error: (($prevNode.name === '下載圖片' ? '下載圖片失敗（圖片不存在或已刪除）：' : $prevNode.name === 'Ollama 視覺辨識' ? '本機辨識失敗（Ollama）：' : $prevNode.name === '匯入明細' ? '匯入帳本失敗：' : '') + String(typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || 'n8n 處理失敗'))).slice(0, 200) }) }}",
         "options": {
           "timeout": 30000
         }
