@@ -112,5 +112,21 @@ const J = (o) => ({ json: o });
     assert.strictEqual(JSON.parse(f({ name: '有明細？' }, { error: '沒有辨識出任何消費明細' })).error, '沒有辨識出任何消費明細');
     assert.strictEqual(JSON.parse(f({ name: '匯入明細' }, { error: { message: 'y'.repeat(300) } })).error.length, 200);
   });
+  await t('L10 民國 7 碼日期 1151107＝2026-11-07、8 碼 20261107', () => assert.deepStrictEqual([L.toDate('1151107', 2026, 11), L.toDate('20261107', 2026, 11), L.toDate('1150101', 2026, 1)], ['2026-11-07', '2026-11-07', '2026-01-01']));
+  await t('L11 年份校正：2022／2023／未來年份改成最近不在未來的年份，正常日期不動', () => {
+    const now = new Date('2026-12-03T12:00:00Z');
+    assert.deepStrictEqual([L.fixYear('2023-11-07', now), L.fixYear('2022-11-07', now), L.fixYear('2027-11-07', now), L.fixYear('2026-11-07', now), L.fixYear('2025-12-10', now), L.fixYear('2023-12-05', now)],
+      ['2026-11-07', '2026-11-07', '2026-11-07', '2026-11-07', '2025-12-10', '2025-12-05']);
+  });
+  await t('L12 上期繳款行（卡片名稱）忽略；一般商店保留；年份被校正並計數', () => {
+    const now = new Date('2026-12-03T12:00:00Z');
+    const r = L.normalize({ statement_month: '2023-11', statement_total: '1,160', lines: [
+      { date: '1151107', merchant: '新光三越悠遊御璽卡', amount: -42208 },
+      { date: '2023-11-23', merchant: 'DOLLARS美式牛排館', amount: 1160, category: '餐飲', confidence: 0.9 },
+    ] }, { now, categories: ['餐飲'] });
+    assert.strictEqual(r.lines.length, 1); assert.strictEqual(r.payments, 1); assert.strictEqual(r.yearFixed, 1);
+    assert.strictEqual(r.lines[0].date, '2026-11-23'); assert.strictEqual(r.stmtTotal, 1160);
+    assert.ok(/年份已校正 1 筆/.test(L.reconcileNote(r, { now })) && /已忽略上期繳款 1 行/.test(L.reconcileNote(r, { now })) && /與帳單合計相符/.test(L.reconcileNote(r, { now })));
+  });
   console.log(`${ok} pass / ${bad} fail`); process.exitCode = bad ? 1 : 0;
 })();
