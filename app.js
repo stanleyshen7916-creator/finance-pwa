@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=15';
-import { parse as parseSentence } from './nl-parse.js?v=15';
+import { parseInvoiceCsv } from './invoice-import.js?v=16';
+import { parse as parseSentence } from './nl-parse.js?v=16';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -320,7 +320,8 @@ async function loadImports() {
   if (!current) return;
   const ups = await run(sb.from('statement_uploads').select('status,error,created_at,kind').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(20));
   const ST = { pending: ['⏳ 等待辨識', ''], processing: ['🔄 辨識中', ''], done: ['✅ 已匯入', 'ok'], failed: ['❌ 失敗', 'bad'] };
-  const when = s => `${md(s.slice(0, 10))} ${s.slice(11, 16)}`;
+  // created_at 是 UTC 字串：轉成本地時間顯示（原本直接切字串，台灣會少 8 小時、跨日時日期也錯）
+  const when = s => { const d = new Date(s); const p = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   $('uploads').innerHTML = ups.map(u => `<li><div class="row"><span style="flex:1">${u.kind === 'invoice' ? '🧾 發票照片' : '💳 帳單照片'}　<span class="muted">${when(u.created_at)}</span></span>
     <span class="tag ${(ST[u.status] || [])[1] || ''}">${(ST[u.status] || [u.status])[0]}</span></div>${u.status === 'failed' && u.error ? `<div class="err">${esc(u.error)}</div>` : ''}</li>`).join('');
   const rs = await run(sb.from('import_runs').select('source,period,title,inserted,duplicates,needs_review,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(30));
@@ -382,7 +383,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v15'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v16'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
