@@ -165,7 +165,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
       </div>
       <p class="muted" id="uploadInfo">可多張。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。辨識完照片會刪除。發票有號碼的，和 CSV 匯入的同一張不會重複。</p>
       <ul id="uploads"></ul></div>
-    <div class="card"><h2>📥 匯入紀錄</h2><ul id="importRuns"></ul></div>
+    <div class="card hidden" id="runsCard"><h2>⚠️ 匯入需要注意</h2><ul id="importRuns"></ul></div>
     <div id="importBox" class="card"><details><summary>手動匯入電子發票 CSV ›</summary>
       <p class="muted">財政部電子發票平台下載的「雲端發票明細」CSV。檔案只在這支手機解析，同一張發票不會重複匯入。</p>
       <div class="row"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="btnImport" disabled>匯入</button></div>
@@ -210,6 +210,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=21"></script>
-<script type="module" src="app.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script type="module" src="app.js?v=22"></script>
 </body></html>

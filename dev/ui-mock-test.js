@@ -42,7 +42,8 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p === '/rest/v1/categories') return json([{ id: CAT_FOOD, name: '餐飲', kind: 'expense', icon: '🍜', sort: 1 }, { id: CAT_SHOP, name: '購物', kind: 'expense', icon: '🛍️', sort: 3 }, { id: CAT_SALARY, name: '薪資', kind: 'income', icon: '💰', sort: 1 }]);
     if (p === '/rest/v1/keyword_rules') { if (m === 'POST') { rules.push(JSON.parse(req.postData())); return json([]); } return json([]); }
     if (p.startsWith('/storage/v1/object/')) return json({ Key: p.slice(19) });
-    if (p === '/rest/v1/statement_uploads') { if (m === 'POST') { uploads.push(JSON.parse(req.postData())); return json([]); } return json(uploads.map((u, i) => ({ ...u, status: 'pending', error: null, created_at: '2026-12-02T08:18:00' }))); }
+    if (p === '/rest/v1/statement_uploads') { if (m === 'POST') { uploads.push(JSON.parse(req.postData())); return json([]); } return json([...uploads.map((u, i) => ({ ...u, status: 'pending', error: null, created_at: '2026-12-02T08:18:00' })), { kind: 'card', status: 'done', error: null, created_at: '2026-12-01T08:00:00' }, { kind: 'card', status: 'failed', error: '本機辨識連續逾時 3 次', created_at: '2026-12-01T09:00:00' }]); }
+    if (p === '/rest/v1/import_runs') return json([{ source: 'card', period: '2026-12', title: '台新銀行 信用卡帳單', inserted: 20, duplicates: 0, needs_review: 0, note: '對帳：20 筆｜✓ 與帳單合計相符', created_at: '2026-12-03T09:00:00' }, { source: 'card', period: '2026-12', title: '某銀行 信用卡帳單', inserted: 5, duplicates: 0, needs_review: 1, note: '對帳：5 筆｜⚠ 1 筆日期異常', created_at: '2026-12-03T08:00:00' }]);
     if (p.startsWith('/rest/v1/rpc/')) return json([]);
     if (p === '/rest/v1/transactions') {
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
@@ -164,6 +165,8 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     await page.waitForFunction(() => document.getElementById('uploadInfo').textContent.includes('信用卡帳單'), null, { timeout: 8000 }).catch(() => {});
     check('信用卡帳單上傳送出 kind=card', uploads.length === 2 && uploads[1].kind === 'card', uploads);
     check('上傳紀錄標示「發票照片」與「帳單照片」', (await page.textContent('#uploads')).includes('發票照片') && (await page.textContent('#uploads')).includes('帳單照片'));
+    check('已匯入（done）的上傳不顯示，失敗的留著並顯示原因', !(await page.textContent('#uploads')).includes('已匯入') && (await page.textContent('#uploads')).includes('失敗') && (await page.textContent('#uploads')).includes('連續逾時 3 次'));
+    check('匯入紀錄只留有警示的（日期異常），正常對帳不顯示', await page.locator('#runsCard').isVisible() && (await page.textContent('#importRuns')).includes('日期異常') && !(await page.textContent('#importRuns')).includes('與帳單合計相符'));
     // 8. 版本一致、有新版時頂端提示
     const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);

@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=21';
-import { parse as parseSentence } from './nl-parse.js?v=21';
+import { parseInvoiceCsv } from './invoice-import.js?v=22';
+import { parse as parseSentence } from './nl-parse.js?v=22';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -353,13 +353,17 @@ async function loadImports() {
   const ST = { pending: ['⏳ 等待辨識', ''], processing: ['🔄 辨識中', ''], done: ['✅ 已匯入', 'ok'], failed: ['❌ 失敗', 'bad'] };
   // created_at 是 UTC 字串：轉成本地時間顯示（原本直接切字串，台灣會少 8 小時、跨日時日期也錯）
   const when = s => { const d = new Date(s); const p = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-  $('uploads').innerHTML = ups.map(u => `<li><div class="row"><span style="flex:1">${u.kind === 'invoice' ? '🧾 發票照片' : '💳 帳單照片'}　<span class="muted">${when(u.created_at)}</span></span>
+  // 已匯入（done）的上傳不再列出：帳目已進 App；只留等待中、辨識中和失敗的通知
+  $('uploads').innerHTML = ups.filter(u => u.status !== 'done').map(u =>`<li><div class="row"><span style="flex:1">${u.kind === 'invoice' ? '🧾 發票照片' : '💳 帳單照片'}　<span class="muted">${when(u.created_at)}</span></span>
     <span class="tag ${(ST[u.status] || [])[1] || ''}">${(ST[u.status] || [u.status])[0]}</span></div>${u.status === 'failed' && u.error ? `<div class="err">${esc(u.error)}</div>` : ''}</li>`).join('');
   const rs = await run(sb.from('import_runs').select('source,period,title,inserted,duplicates,needs_review,note,created_at').eq('ledger_id', current.id).order('created_at', { ascending: false }).limit(30));
   const icon = { card: '💳', invoice: '🧾', manual_csv: '📄' };
-  $('importRuns').innerHTML = rs.map(r => `<li class="row" style="flex-wrap:nowrap"><span style="font-size:20px">${icon[r.source] || '📥'}</span><span style="flex:1;min-width:0"><div>${esc(r.title)}</div>
+  // 匯入紀錄：成功且沒有警示的不顯示；只留需要注意的（日期異常、與帳單合計不符、有無法辨識的行）
+  const warnRuns = rs.filter(r => /⚠|無法辨識/.test(r.note || ''));
+  show('runsCard', warnRuns.length > 0);
+  $('importRuns').innerHTML = warnRuns.map(r =>`<li class="row" style="flex-wrap:nowrap"><span style="font-size:20px">${icon[r.source] || '📥'}</span><span style="flex:1;min-width:0"><div>${esc(r.title)}</div>
     <div class="muted">${when(r.created_at)}　新增 ${r.inserted}・重複略過 ${r.duplicates}${r.needs_review ? `・<span class="neg">待確認 ${r.needs_review}</span>` : ''}</div>${r.note ? `<div class="muted" style="font-size:12px">${esc(r.note)}</div>` : ''}</span></li>`).join('')
-    || '<li class="empty">還沒有匯入紀錄</li>';
+    ;
 }
 // 上傳信用卡帳單：壓縮成最長邊 2400px 的 JPEG 再上傳（辨識夠用，也省流量）
 async function toJpeg(file) {
@@ -414,7 +418,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v21'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v22'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
