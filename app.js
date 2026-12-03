@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=19';
-import { parse as parseSentence } from './nl-parse.js?v=19';
+import { parseInvoiceCsv } from './invoice-import.js?v=20';
+import { parse as parseSentence } from './nl-parse.js?v=20';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -210,7 +210,8 @@ async function afterChange() { await loadMonth(); if (!$('tabChart').classList.c
 let editing = null, edKind = 'expense', edCat = null;
 function drawCats() {
   $('edCats').innerHTML = cats.filter(c => c.kind === edKind).map(c => `<button type="button" data-cat="${c.id}" class="${c.id === edCat ? 'on' : ''}"><span>${esc(c.icon || '')}</span>${esc(c.name)}</button>`).join('')
-    + `<button type="button" data-cat="" class="${edCat ? '' : 'on'}"><span>❔</span>未分類</button>`;
+    + `<button type="button" data-cat="" class="${edCat ? '' : 'on'}"><span>❔</span>未分類</button>`
+    + `<button type="button" data-add="1"><span>＋</span>新增分類</button>`;
 }
 function setEdKind(k) {
   edKind = k; if (edCat && cats.find(c => c.id === edCat)?.kind !== k) edCat = null;
@@ -234,7 +235,26 @@ function openSheet(id) {
   $('editDlg').showModal();
   if (!t) setTimeout(() => $('edAmt').focus(), 60);
 }
-$('edCats').onclick = e => { const b = e.target.closest('button[data-cat]'); if (!b) return; edCat = b.dataset.cat || null; drawCats(); };
+$('edCats').onclick = e => {
+  const add = e.target.closest('button[data-add]');
+  if (add) { show('newCat', true); $('ncName').focus(); return; }
+  const b = e.target.closest('button[data-cat]'); if (!b) return; edCat = b.dataset.cat || null; drawCats();
+};
+// 自己新增分類：加在目前選的「支出／收入」下，排在「其他」之前；新增後直接選中
+$('ncSave').onclick = async () => {
+  const name = $('ncName').value.trim(), icon = $('ncIcon').value.trim() || '🏷️';
+  if (!name) { $('ncName').focus(); return toast('請輸入分類名稱'); }
+  const same = cats.find(c => c.kind === edKind && c.name === name);
+  if (same) { edCat = same.id; show('newCat', false); $('ncName').value = ''; drawCats(); return toast('已有這個分類，已幫你選上'); }
+  $('ncSave').disabled = true;
+  try {
+    const sorts = cats.filter(c => c.kind === edKind && c.sort < 99).map(c => c.sort);
+    const row = await run(sb.from('categories').insert({ ledger_id: current.id, name, kind: edKind, icon, sort: (sorts.length ? Math.max(...sorts) : 0) + 1 }).select('id,name,kind,icon,sort').single());
+    cats.push(row); cats.sort((a, b) => a.sort - b.sort); edCat = row.id;
+    show('newCat', false); $('ncName').value = ''; drawCats(); toast(`已新增分類「${name}」`);
+  } catch (err) { toast('新增分類失敗：' + (err.message || err)); }
+  $('ncSave').disabled = false;
+};
 $('edDates').onclick = e => { const b = e.target.closest('button[data-d]'); if (b) setEdDate(addDays(ymd(new Date()), +b.dataset.d)); };
 $('edDate').onchange = () => setEdDate($('edDate').value);
 $('edExp').onclick = () => setEdKind('expense'); $('edInc').onclick = () => setEdKind('income');
@@ -394,7 +414,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v19'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v20'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
