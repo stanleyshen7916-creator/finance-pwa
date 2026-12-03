@@ -42,9 +42,13 @@ const PLACEHOLDERS = /^(銀行名稱|銀行|XX銀行|null|N\/A|無|未知)$/i;
 function normalize(result, { now = new Date(), categories = [] } = {}) {
   const sm = String(result?.statement_month ?? '').match(/(\d{4})\D+(\d{1,2})/);
   const refYear = sm ? +sm[1] : now.getFullYear(), refMonth = sm ? +sm[2] : now.getMonth() + 1;
-  const out = []; let skipped = 0, yearFixed = 0, payments = 0;
+  const out = []; let skipped = 0, yearFixed = 0, payments = 0, feeFixed = 0;
   for (const ln of Array.isArray(result?.lines) ? result.lines : []) {
-    const merchant = mask(ln?.merchant), amount = toAmount(ln?.amount), rawDate = toDate(ln?.date, refYear, refMonth), date = fixYear(rawDate, now);
+    const merchant = mask(ln?.merchant); let amount = toAmount(ln?.amount);
+    // 國外交易服務費：模型常把商店欄裡的原消費金額（例：國外交易服務費 -6604.00）當成金額，改由程式用 1.5% 算（四捨五入）
+    const feeBase = /國外交易服務費/.test(merchant) ? Number((merchant.match(/(\d[\d,]*(?:\.\d+)?)/) || [])[1]?.replace(/,/g, '')) : NaN;
+    if (Number.isFinite(feeBase) && feeBase > 0) { const fee = Math.max(1, Math.round(feeBase * 0.015)); if (fee !== amount) feeFixed++; amount = fee; }
+    const rawDate = toDate(ln?.date, refYear, refMonth), date = fixYear(rawDate, now);
     if (date && date !== rawDate) yearFixed++;
     if (PAYMENT_LINE.test(merchant)) { payments++; continue; }
     if (!merchant || TOTAL_WORDS.test(merchant) || !date || !Number.isFinite(amount) || amount === 0) { skipped++; continue; }
@@ -54,7 +58,7 @@ function normalize(result, { now = new Date(), categories = [] } = {}) {
   }
   const bank = mask(result?.bank || '').slice(0, 20);
   const st = toAmount(result?.statement_total);
-  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped, yearFixed, payments, stmtTotal: Number.isFinite(st) && st > 0 ? st : null };
+  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped, yearFixed, payments, feeFixed, stmtTotal: Number.isFinite(st) && st > 0 ? st : null };
 }
 // 自動對帳（不用 AI）：筆數、合計、日期範圍、日期異常（距今超過 1 年或在未來）、和帳單上的消費合計比對。回傳一行文字，寫進 import_runs.note
 function reconcileNote(r, { now = new Date(), bad = 0 } = {}) {
@@ -70,6 +74,7 @@ function reconcileNote(r, { now = new Date(), bad = 0 } = {}) {
     warn.push(Math.abs(diff) <= 1 ? '✓ 與帳單合計相符' : `⚠ 與帳單合計 ${r.stmtTotal.toLocaleString('en-US')} 差 ${diff > 0 ? '+' : ''}${diff.toLocaleString('en-US')}，可能漏列或誤讀`);
   } else warn.push('帳單合計未讀到，無法比對');
   if (r?.yearFixed) warn.push(`年份已校正 ${r.yearFixed} 筆`);
+  if (r?.feeFixed) warn.push(`國外交易服務費 ${r.feeFixed} 筆改用 1.5% 計算（可能與帳單差 1 元）`);
   if (r?.payments) warn.push(`已忽略上期繳款 ${r.payments} 行`);
   if (r?.skipped || bad) warn.push(`略過／無法辨識 ${(r?.skipped || 0) + bad} 行`);
   return `對帳：${lines.length} 筆，合計 ${sum.toLocaleString('en-US')}` + (dates.length ? `，日期 ${dates[0]}～${dates[dates.length - 1]}` : '') + '｜' + warn.join('；');

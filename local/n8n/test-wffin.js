@@ -128,5 +128,17 @@ const J = (o) => ({ json: o });
     assert.strictEqual(r.lines[0].date, '2026-11-23'); assert.strictEqual(r.stmtTotal, 1160);
     assert.ok(/年份已校正 1 筆/.test(L.reconcileNote(r, { now })) && /已忽略上期繳款 1 行/.test(L.reconcileNote(r, { now })) && /與帳單合計相符/.test(L.reconcileNote(r, { now })));
   });
+  await t('L13 國外交易服務費改用 1.5% 計算（-6604.00→99、-380.00→6、270.00→4），負數金額也修正', () => {
+    const now = new Date('2026-12-03T12:00:00Z');
+    const r = L.normalize({ statement_month: '2026-11', lines: [
+      { date: '1151111', merchant: '國外交易服務費 -6604.00', amount: -6604 },
+      { date: '1151115', merchant: '國外交易服務費 -380.00', amount: 380 },
+      { date: '1151104', merchant: '國外交易服務費-270.00', amount: 4 },
+      { date: '1151111', merchant: 'ANTHROPIC* CLAUDE', amount: 6604 },
+    ] }, { now });
+    assert.deepStrictEqual(r.lines.map(l => l.amount), [99, 6, 4, 6604]);
+    assert.strictEqual(r.feeFixed, 2);
+    assert.ok(/國外交易服務費 2 筆改用 1.5% 計算/.test(L.reconcileNote(r, { now })));
+  });
   console.log(`${ok} pass / ${bad} fail`); process.exitCode = bad ? 1 : 0;
 })();
