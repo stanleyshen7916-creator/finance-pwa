@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=17';
-import { parse as parseSentence } from './nl-parse.js?v=17';
+import { parseInvoiceCsv } from './invoice-import.js?v=18';
+import { parse as parseSentence } from './nl-parse.js?v=18';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -23,6 +23,14 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const money = n => Number(n).toLocaleString('zh-TW');
 const WD = '日一二三四五六';
 const addDays = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
+// 分類規則的關鍵字：從商店名稱去掉結尾的城市／分店代號（TAIPEI、A3579、PX PAY TAI…），讓同一家店在不同地點也能比對到；最多 20 字（資料庫限制）
+const ruleKeyword = m => {
+  const raw = String(m || '').replace(/\s+/g, ' ').trim(); let s = raw;
+  s = s.replace(/\s*\(?[A-Za-z]\d{3,}\b.*$/, '');
+  for (let prev = ''; prev !== s;) { prev = s; s = s.replace(/[\s\-*]+[A-Za-z]{1,12}$/, ''); }
+  s = s.replace(/[\s\-*(（]+$/, '').slice(0, 20).trim();
+  return s.length >= 2 ? s : raw.slice(0, 20);
+};
 const md = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
 const relDate = s => { const t = ymd(new Date()); return s === t ? '今天' : s === addDays(t, -1) ? '昨天' : md(s); };
 const dayLabel = s => `${relDate(s) === md(s) ? md(s) : relDate(s) + ' ' + md(s)}（週${WD[new Date(s + 'T00:00:00').getDay()]}）`;
@@ -248,8 +256,8 @@ $('edSave').onclick = async () => {
       const patch = { amount, occurred_on: date, category_id: edCat, needs_review: false };
       if (t.merchant) patch.merchant = text || t.merchant; else patch.note = text || null;
       await run(sb.from('transactions').update(patch).eq('id', t.id));
-      const kw = (patch.merchant || '').trim();
-      if (edCat && edCat !== t.category_id && kw && kw.length <= 20 && t.source !== 'manual') {
+      const kw = ruleKeyword(patch.merchant);
+      if (edCat && edCat !== t.category_id && kw && t.source !== 'manual') {
         const rule = { ledger_id: current.id, keyword: kw, category_id: edCat, updated_at: new Date().toISOString() };
         await run(sb.from('keyword_rules').upsert(rule, { onConflict: 'ledger_id,keyword' }));
         rules = rules.filter(r => r.keyword !== kw).concat([{ keyword: kw, category_id: edCat }]);
@@ -383,7 +391,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v17'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v18'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
