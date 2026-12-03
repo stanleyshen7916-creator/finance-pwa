@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=18';
-import { parse as parseSentence } from './nl-parse.js?v=18';
+import { parseInvoiceCsv } from './invoice-import.js?v=19';
+import { parse as parseSentence } from './nl-parse.js?v=19';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -152,6 +152,9 @@ async function loadMonth() {
   $('sumExp').textContent = money(exp); $('sumInc').textContent = money(inc); $('sumNet').textContent = money(inc - exp);
   const n = rv?.count || 0; $('reviewN').textContent = n; show('reviewBar', n > 0);
   const rf = $('lFilt').querySelector('[data-f="review"]'); rf.textContent = n ? `待確認 ${n}` : '待確認';
+  // 本月消費排行：支出金額最大的前 5 筆（金額相同時日期新的在前）
+  $('top5').innerHTML = txs.filter(t => t.amount < 0).sort((a, b) => a.amount - b.amount || b.occurred_on.localeCompare(a.occurred_on)).slice(0, 5)
+    .map((t, i) => txRow(t, true, i + 1)).join('') || '<li class="empty">本月還沒有支出</li>';
   $('recent').innerHTML = txs.slice(0, 5).map(t => txRow(t, true)).join('') || '<li class="empty">還沒有帳目，上面輸入第一筆吧 ✨</li>';
   if (listFilter === 'review') await loadReview(); else renderList();
 }
@@ -161,12 +164,12 @@ async function loadReview() {
   reviewTx.forEach(t => txIndex.set(t.id, t));
   renderList();
 }
-function txRow(t, withDate = false) {
+function txRow(t, withDate = false, rank = 0) {
   const c = catOf(t), title = t.merchant || t.note || c?.name || '未分類';
   const src = t.source === 'card' ? `💳 ${t.bank || '信用卡'}` : t.source === 'csv' ? '🧾 發票' : t.source === 'ocr' ? '🧾 發票（照片）' : '';
   const catName = c ? c.name : '未分類';
   const sub = [withDate ? relDate(t.occurred_on) : '', catName === title ? '' : catName, src].filter(Boolean).join('・');   // 說明就是分類名稱時不重複顯示
-  return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div class="tt">${esc(title)}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
+  return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div class="tt">${rank ? ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'][rank - 1] + ' ' : ''}${esc(title)}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
       <div class="muted">${esc(sub)}</div></span>
       <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(Math.abs(t.amount))}</b><span class="chev">›</span></li>`;
 }
@@ -199,7 +202,7 @@ $('reviewBar').onclick = () => { showTab('tabList'); setFilter('review'); };
 $('btnAll').onclick = () => { showTab('tabList'); setFilter('all'); };
 // 點一筆 → 修改視窗（首頁、明細、分析頁的分類明細都可以）
 const onTx = e => { const li = e.target.closest('li.tx[data-id]'); if (li) openSheet(li.dataset.id); };
-$('txList').onclick = onTx; $('recent').onclick = onTx; $('catDetail').addEventListener('click', onTx);
+$('txList').onclick = onTx; $('recent').onclick = onTx; $('top5').onclick = onTx; $('catDetail').addEventListener('click', onTx);
 async function afterChange() { await loadMonth(); if (!$('tabChart').classList.contains('hidden')) await loadCharts(); }
 
 // ===== 記一筆／修改帳目（同一個底部視窗）=====
@@ -391,7 +394,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v18'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v19'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
