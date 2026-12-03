@@ -13,6 +13,8 @@ function toDate(v, refYear, refMonth) {
   let m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
   let y, mo, d;
   if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = s.match(/^(\d{3})(\d{2})(\d{2})$/))) { y = +m[1] + 1911; mo = +m[2]; d = +m[3]; }   // 帳單上的民國年緊湊寫法 1151107 ＝ 2026-11-07（115＋1911）
+  else if ((m = s.match(/^(\d{4})(\d{2})(\d{2})$/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }            // 20261107
   else if ((m = s.match(/^(\d{2,3})[-/.年](\d{1,2})[-/.月](\d{1,2})/))) { y = +m[1] + 1911; mo = +m[2]; d = +m[3]; }   // 民國年 115/11/03
   else if ((m = s.match(/^(\d{1,2})[-/.月](\d{1,2})/))) { mo = +m[1]; d = +m[2]; y = refYear - (refMonth && mo > refMonth ? 1 : 0); }  // 跨年：12 月消費出現在 1 月帳單
   else return null;
@@ -20,6 +22,19 @@ function toDate(v, refYear, refMonth) {
   if (dt.getUTCMonth() !== mo - 1 || y < 2000) return null;
   return dt.toISOString().slice(0, 10);
 }
+// 年份校正：帳單消費日不會比今天早一年多、也不會在未來；超出就把年份改成「最近一個不在未來的年份」（模型讀錯年份時救回來）
+function fixYear(iso, now) {
+  if (!iso) return iso;
+  const lo = new Date(now.getTime() - 366 * 864e5).toISOString().slice(0, 10), hi = new Date(now.getTime() + 864e5).toISOString().slice(0, 10);
+  if (iso >= lo && iso <= hi) return iso;
+  const mmdd = iso.slice(5);
+  let y = now.getUTCFullYear(); let c = `${y}-${mmdd}`;
+  if (c > hi) c = `${y - 1}-${mmdd}`;
+  const dt = new Date(c + 'T00:00:00Z');
+  return dt.toISOString().slice(0, 10) === c ? c : iso;   // 2/29 等無效日期就不動
+}
+// 上期繳款行：商店欄是卡片名稱（例：新光三越悠遊御璽卡，金額為負＝款項已繳）。不是消費，忽略
+const PAYMENT_LINE = /(御璽|白金|鈦金|晶緻|無限|極致|世界|頂級)卡$/;
 const mask = s => String(s ?? '').replace(/\d[\d\s-]{7,}\d/g, '****').trim().slice(0, 60);
 // 模型有時把提示裡的範例文字當真的值（例：銀行名稱）：當作沒有
 const PLACEHOLDERS = /^(銀行名稱|銀行|XX銀行|null|N\/A|無|未知)$/i;
@@ -27,9 +42,15 @@ const PLACEHOLDERS = /^(銀行名稱|銀行|XX銀行|null|N\/A|無|未知)$/i;
 function normalize(result, { now = new Date(), categories = [] } = {}) {
   const sm = String(result?.statement_month ?? '').match(/(\d{4})\D+(\d{1,2})/);
   const refYear = sm ? +sm[1] : now.getFullYear(), refMonth = sm ? +sm[2] : now.getMonth() + 1;
-  const out = []; let skipped = 0;
+  const out = []; let skipped = 0, yearFixed = 0, payments = 0, feeFixed = 0;
   for (const ln of Array.isArray(result?.lines) ? result.lines : []) {
-    const merchant = mask(ln?.merchant), amount = toAmount(ln?.amount), date = toDate(ln?.date, refYear, refMonth);
+    const merchant = mask(ln?.merchant); let amount = toAmount(ln?.amount);
+    // 國外交易服務費：模型常把商店欄裡的原消費金額（例：國外交易服務費 -6604.00）當成金額，改由程式用 1.5% 算（四捨五入）
+    const feeBase = /國外交易服務費/.test(merchant) ? Number((merchant.match(/(\d[\d,]*(?:\.\d+)?)/) || [])[1]?.replace(/,/g, '')) : NaN;
+    if (Number.isFinite(feeBase) && feeBase > 0) { const fee = Math.max(1, Math.round(feeBase * 0.015)); if (fee !== amount) feeFixed++; amount = fee; }
+    const rawDate = toDate(ln?.date, refYear, refMonth), date = fixYear(rawDate, now);
+    if (date && date !== rawDate) yearFixed++;
+    if (PAYMENT_LINE.test(merchant)) { payments++; continue; }
     if (!merchant || TOTAL_WORDS.test(merchant) || !date || !Number.isFinite(amount) || amount === 0) { skipped++; continue; }
     const cat = categories.includes(ln?.category) ? ln.category : null;
     const conf = Math.max(0, Math.min(1, Number(ln?.confidence) || 0));
@@ -37,7 +58,7 @@ function normalize(result, { now = new Date(), categories = [] } = {}) {
   }
   const bank = mask(result?.bank || '').slice(0, 20);
   const st = toAmount(result?.statement_total);
-  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped, stmtTotal: Number.isFinite(st) && st > 0 ? st : null };
+  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped, yearFixed, payments, feeFixed, stmtTotal: Number.isFinite(st) && st > 0 ? st : null };
 }
 // 自動對帳（不用 AI）：筆數、合計、日期範圍、日期異常（距今超過 1 年或在未來）、和帳單上的消費合計比對。回傳一行文字，寫進 import_runs.note
 function reconcileNote(r, { now = new Date(), bad = 0 } = {}) {
@@ -52,6 +73,9 @@ function reconcileNote(r, { now = new Date(), bad = 0 } = {}) {
     const diff = sum - r.stmtTotal;
     warn.push(Math.abs(diff) <= 1 ? '✓ 與帳單合計相符' : `⚠ 與帳單合計 ${r.stmtTotal.toLocaleString('en-US')} 差 ${diff > 0 ? '+' : ''}${diff.toLocaleString('en-US')}，可能漏列或誤讀`);
   } else warn.push('帳單合計未讀到，無法比對');
+  if (r?.yearFixed) warn.push(`年份已校正 ${r.yearFixed} 筆`);
+  if (r?.feeFixed) warn.push(`國外交易服務費 ${r.feeFixed} 筆改用 1.5% 計算（可能與帳單差 1 元）`);
+  if (r?.payments) warn.push(`已忽略上期繳款 ${r.payments} 行`);
   if (r?.skipped || bad) warn.push(`略過／無法辨識 ${(r?.skipped || 0) + bad} 行`);
   return `對帳：${lines.length} 筆，合計 ${sum.toLocaleString('en-US')}` + (dates.length ? `，日期 ${dates[0]}～${dates[dates.length - 1]}` : '') + '｜' + warn.join('；');
 }
@@ -93,11 +117,12 @@ function buildPrompt(categories, kind = 'card') {
 6. 同一張圖有好幾張發票就都列出來。不要輸出信用卡號、載具條碼、買方統編。`;
   }
   return `你是信用卡帳單辨識器。圖片是一張台灣信用卡帳單（紙本照片或 Email 截圖）。
-只回傳 JSON：{"bank":銀行名稱字串或 null,"statement_month":"YYYY-MM","statement_total":帳單上「本期新增消費／消費合計」數字或 null,"lines":[{"date":"YYYY-MM-DD 或 MM/DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}
+只回傳 JSON：{"bank":銀行名稱字串或 null,"statement_month":"YYYY-MM","statement_total":帳單上「本期新增消費／消費合計」數字或 null,"lines":[{"date":"帳單原樣（如 1151107）或 YYYY-MM-DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}
 規則：
 1. 只列「消費明細」的每一行；不要列本期應繳、最低應繳、前期餘額、繳款、合計、利息、額度。
 2. amount：消費為正數，退款／折抵為負數，不含逗號與貨幣符號。
-3. date 用消費日（不是入帳日）。
+3. date 用消費日（不是入帳日）。帳單上的日期是民國年 7 碼（例：1151107 ＝ 2026-11-07，115＋1911）：請照帳單印的數字原樣填入（1151107），不要自己換算西元。
+   「上期繳款」「卡片名稱那一行」（金額為負數，代表上月款項已繳）不是消費，不要列。
 4. category 只能從這些選一個，不確定就填 null：${categories.join('、')}。confidence 是你對分類的把握。
 5. bank 是帳單上的銀行名稱；看不出來就填 null，不要自己編。
 6. 不要輸出卡號。看不清楚的行直接略過，不要猜金額。`;
@@ -123,4 +148,4 @@ function parseOllama(resp, categories, now = new Date(), kind = 'card') {
   if (!r.lines.length) return { error: '沒有辨識出任何消費明細（請重拍：完整、清楚、不反光）', skipped: r.skipped };
   return r;
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { reconcileNote, toAmount, toDate, mask, normalize, normalizeInvoices, buildPrompt, pickNext, parseOllama, TOTAL_WORDS, PLACEHOLDERS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { fixYear, PAYMENT_LINE, reconcileNote, toAmount, toDate, mask, normalize, normalizeInvoices, buildPrompt, pickNext, parseOllama, TOTAL_WORDS, PLACEHOLDERS };
