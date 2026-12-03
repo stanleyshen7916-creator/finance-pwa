@@ -125,6 +125,13 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
       check('記在上個月的一筆：自動切到上個月', (await page.textContent('#lLabel')) === want, await page.textContent('#lLabel'));
       await page.click('#lNext'); await page.waitForFunction(() => document.querySelector('#txList li.tx[data-id="T1"]'), null, { timeout: 5000 });
     }
+    // 5b. 消費排行（單筆前 5 大）在「分析」頁，不在首頁
+    check('首頁沒有消費排行', (await page.locator('#tabHome #top5').count()) === 0);
+    await page.click('nav button[data-tab="tabChart"]');
+    await page.waitForSelector('#tabChart #top5 li.tx', { timeout: 5000 });
+    const rankAmts = await page.evaluate(() => [...document.querySelectorAll('#top5 li.tx b')].map(b => Number(b.textContent.replace(/[^0-9]/g, ''))));
+    check('分析頁有消費排行，最多 5 筆，金額由大到小', rankAmts.length >= 1 && rankAmts.length <= 5 && rankAmts.every((v, i) => i === 0 || rankAmts[i - 1] >= v), JSON.stringify(rankAmts));
+    check('排行第一名帶 🥇', (await page.textContent('#top5 li.tx .tt')).includes('🥇'));
     // 6. 首頁「用表單輸入」→ 切收入：分類格只剩收入分類
     await page.click('nav button[data-tab="tabHome"]'); await page.click('#btnManual'); await page.waitForSelector('#editDlg[open]');
     await page.click('#edInc');

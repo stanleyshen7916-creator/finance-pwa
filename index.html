@@ -129,9 +129,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
       <button id="btnManual" class="ghost" type="button" style="width:100%;margin-top:10px">＋ 用表單輸入（金額、分類、日期）</button>
     </div>
     <div class="card"><div class="card-h"><h2>🕒 最近記錄</h2><button class="link" id="btnAll" type="button">全部明細 ›</button></div>
-      <ul id="recent"></ul><p class="muted" style="margin:6px 0 0;text-align:center">點一筆就能修改或刪除</p></div>
-    <div class="card"><h2>🏆 本月消費排行（前 5 大）</h2><ul id="top5"></ul></div>
-  </div>
+      <ul id="recent"></ul><p class="muted" style="margin:6px 0 0;text-align:center">點一筆就能修改或刪除</p></div>  </div>
 
   <!-- 明細 -->
   <div class="tab hidden" id="tabList">
@@ -152,6 +150,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
       <h2 style="margin-top:14px">🍩 支出分類</h2>
       <div class="donut-wrap"><div id="donut"></div><ul class="legend" id="legend"></ul></div>
       <p class="muted" style="margin:6px 0 0">點分類可看本月每一筆</p><div id="catDetail" class="hidden"></div></div>
+    <div class="card"><h2>🏆 消費排行（單筆前 5 大）</h2><ul id="top5"></ul><p class="muted" style="margin:6px 0 0;text-align:center">依上方月份，點一筆可修改</p></div>
     <div class="card"><h2>📊 近 6 個月</h2><div id="trend"></div>
       <div class="row muted" style="justify-content:center;gap:16px"><span><i class="dot" style="display:inline-block;background:var(--exp)"></i> 支出</span><span><i class="dot" style="display:inline-block;background:var(--inc)"></i> 收入</span></div></div>
     <div class="card"><h2>💳 信用卡（依銀行）</h2><ul id="byBank"></ul></div>
@@ -211,6 +210,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=20"></script>
-<script type="module" src="app.js?v=20"></script>
+<script src="config.js?v=21"></script>
+<script type="module" src="app.js?v=21"></script>
 </body></html>
