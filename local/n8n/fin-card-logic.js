@@ -36,7 +36,24 @@ function normalize(result, { now = new Date(), categories = [] } = {}) {
     out.push({ date, merchant, amount, category: cat, confidence: cat ? conf : 0 });
   }
   const bank = mask(result?.bank || '').slice(0, 20);
-  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped };
+  const st = toAmount(result?.statement_total);
+  return { bank: PLACEHOLDERS.test(bank) ? '' : bank, lines: out, skipped, stmtTotal: Number.isFinite(st) && st > 0 ? st : null };
+}
+// 自動對帳（不用 AI）：筆數、合計、日期範圍、日期異常（距今超過 1 年或在未來）、和帳單上的消費合計比對。回傳一行文字，寫進 import_runs.note
+function reconcileNote(r, { now = new Date(), bad = 0 } = {}) {
+  const lines = r?.lines || [];
+  const sum = lines.reduce((a, l) => a + l.amount, 0);
+  const dates = lines.map(l => l.date).sort();
+  const warn = [];
+  const lo = new Date(now.getTime() - 366 * 864e5).toISOString().slice(0, 10), hi = new Date(now.getTime() + 864e5).toISOString().slice(0, 10);
+  const oddDates = dates.filter(d => d < lo || d > hi).length;
+  if (oddDates) warn.push(`⚠ ${oddDates} 筆日期異常（距今超過 1 年或在未來），請核對年份`);
+  if (r?.stmtTotal) {
+    const diff = sum - r.stmtTotal;
+    warn.push(Math.abs(diff) <= 1 ? '✓ 與帳單合計相符' : `⚠ 與帳單合計 ${r.stmtTotal.toLocaleString('en-US')} 差 ${diff > 0 ? '+' : ''}${diff.toLocaleString('en-US')}，可能漏列或誤讀`);
+  } else warn.push('帳單合計未讀到，無法比對');
+  if (r?.skipped || bad) warn.push(`略過／無法辨識 ${(r?.skipped || 0) + bad} 行`);
+  return `對帳：${lines.length} 筆，合計 ${sum.toLocaleString('en-US')}` + (dates.length ? `，日期 ${dates[0]}～${dates[dates.length - 1]}` : '') + '｜' + warn.join('；');
 }
 // 把發票照片的模型輸出整理成 import_invoice_photo 要的格式
 function normalizeInvoices(result, { now = new Date(), categories = [] } = {}) {
@@ -76,7 +93,7 @@ function buildPrompt(categories, kind = 'card') {
 6. 同一張圖有好幾張發票就都列出來。不要輸出信用卡號、載具條碼、買方統編。`;
   }
   return `你是信用卡帳單辨識器。圖片是一張台灣信用卡帳單（紙本照片或 Email 截圖）。
-只回傳 JSON：{"bank":銀行名稱字串或 null,"statement_month":"YYYY-MM","lines":[{"date":"YYYY-MM-DD 或 MM/DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}
+只回傳 JSON：{"bank":銀行名稱字串或 null,"statement_month":"YYYY-MM","statement_total":帳單上「本期新增消費／消費合計」數字或 null,"lines":[{"date":"YYYY-MM-DD 或 MM/DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}
 規則：
 1. 只列「消費明細」的每一行；不要列本期應繳、最低應繳、前期餘額、繳款、合計、利息、額度。
 2. amount：消費為正數，退款／折抵為負數，不含逗號與貨幣符號。
@@ -106,4 +123,4 @@ function parseOllama(resp, categories, now = new Date(), kind = 'card') {
   if (!r.lines.length) return { error: '沒有辨識出任何消費明細（請重拍：完整、清楚、不反光）', skipped: r.skipped };
   return r;
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { toAmount, toDate, mask, normalize, normalizeInvoices, buildPrompt, pickNext, parseOllama, TOTAL_WORDS, PLACEHOLDERS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { reconcileNote, toAmount, toDate, mask, normalize, normalizeInvoices, buildPrompt, pickNext, parseOllama, TOTAL_WORDS, PLACEHOLDERS };
