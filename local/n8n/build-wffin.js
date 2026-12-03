@@ -67,7 +67,7 @@ return [{ json: { ok: true, rpc: 'import_card_lines', body: { p_upload: u.id, p_
   supa(16, '刪除圖片', 'DELETE', `={{ '${SUPA}/storage/v1/object/statements/' + ${CLAIMED}.storage_path }}`, [3300, -260], {}, { onError: 'continueRegularOutput' }),
   supa(17, '標記失敗', 'PATCH', `={{ '${SUPA}/rest/v1/statement_uploads?id=eq.' + ${CLAIMED}.id + '&status=eq.processing' }}`, [3300, 120],
     { headers: [{ name: 'Prefer', value: 'return=minimal' }],
-      body: `={{ JSON.stringify({ status: 'failed', error: (($prevNode.name === '下載圖片' ? '下載圖片失敗（圖片不存在或已刪除）：' : $prevNode.name === 'Ollama 視覺辨識' ? '本機辨識失敗（Ollama）：' : $prevNode.name === '匯入明細' ? '匯入帳本失敗：' : '') + String(typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || 'n8n 處理失敗'))).slice(0, 200) }) }}` }),
+      body: `={{ ($prevNode.name === 'Ollama 視覺辨識' && /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED/i.test(String(($json.error && $json.error.message) || $json.error || ''))) ? JSON.stringify({ status: 'pending', error: null }) : JSON.stringify({ status: 'failed', error: (($prevNode.name === '下載圖片' ? '下載圖片失敗（圖片不存在或已刪除）：' : $prevNode.name === 'Ollama 視覺辨識' ? '本機辨識失敗（Ollama）：' : $prevNode.name === '匯入明細' ? '匯入帳本失敗：' : '') + String(typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || 'n8n 處理失敗'))).slice(0, 200) }) }}` }),  // Ollama 逾時／連不上＝暫時狀況（排隊或模型換入），放回待辨識下次再試；其他錯誤仍標失敗
 ];
 const to = (node) => ({ node, type: 'main', index: 0 });
 const connections = {
