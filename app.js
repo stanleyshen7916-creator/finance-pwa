@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=22';
-import { parse as parseSentence } from './nl-parse.js?v=22';
+import { parseInvoiceCsv } from './invoice-import.js?v=23';
+import { parse as parseSentence } from './nl-parse.js?v=23';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -445,7 +445,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v22'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v23'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
