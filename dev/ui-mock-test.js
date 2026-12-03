@@ -18,7 +18,7 @@ let tx = [
   { id: 'T2', amount: -850, occurred_on: today, note: '測試商店X', merchant: '測試商店X', source: 'card', category_id: null, needs_review: true, bank: '測試銀行' },
   { id: 'T3', amount: 30000, occurred_on: today, note: '薪水', merchant: null, source: 'manual', category_id: CAT_SALARY, needs_review: false, bank: null },
 ];
-const patches = [], inserts = [], rules = [], uploads = [];
+const patches = [], inserts = [], rules = [], uploads = [], newCats = [];
 let passed = 0, failed = 0, seq = 0;
 const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  實際：' + JSON.stringify(got))); };
 
@@ -38,6 +38,7 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     const json = (b, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(b) });
     if (p.startsWith('/auth/')) return json({ ...session.user });
     if (p === '/rest/v1/ledgers') return json([{ id: LEDGER, name: '我的記帳' }]);
+    if (p === '/rest/v1/categories' && m === 'POST') { const b = JSON.parse(req.postData()); newCats.push(b); return json({ id: 'CNEW' + newCats.length, ...b }); }
     if (p === '/rest/v1/categories') return json([{ id: CAT_FOOD, name: '餐飲', kind: 'expense', icon: '🍜', sort: 1 }, { id: CAT_SHOP, name: '購物', kind: 'expense', icon: '🛍️', sort: 3 }, { id: CAT_SALARY, name: '薪資', kind: 'income', icon: '💰', sort: 1 }]);
     if (p === '/rest/v1/keyword_rules') { if (m === 'POST') { rules.push(JSON.parse(req.postData())); return json([]); } return json([]); }
     if (p.startsWith('/storage/v1/object/')) return json({ Key: p.slice(19) });
@@ -127,7 +128,18 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     // 6. 首頁「用表單輸入」→ 切收入：分類格只剩收入分類
     await page.click('nav button[data-tab="tabHome"]'); await page.click('#btnManual'); await page.waitForSelector('#editDlg[open]');
     await page.click('#edInc');
-    check('切到收入後分類格只剩薪資＋未分類', await page.evaluate(() => [...document.querySelectorAll('#edCats button')].map(b => b.textContent.trim()).join('|')) === '💰薪資|❔未分類');
+    check('切到收入後分類格只剩薪資＋未分類', await page.evaluate(() => [...document.querySelectorAll('#edCats button')].map(b => b.textContent.trim()).join('|')) === '💰薪資|❔未分類|＋新增分類');
+    await page.click('#edExp');
+    check('新增分類表單一開始是收起的', !(await page.locator('#newCat').isVisible()));
+    await page.click('#edCats button[data-add]');
+    check('按「新增分類」會出現名稱輸入', await page.locator('#newCat').isVisible());
+    await page.fill('#ncIcon', '🎓'); await page.fill('#ncName', '學費'); await page.click('#ncSave');
+    await page.waitForFunction(() => [...document.querySelectorAll('#edCats button')].some(b => b.textContent.includes('學費')), null, { timeout: 5000 });
+    check('新增分類送出：名稱、圖示、支出、帳本', newCats.length === 1 && newCats[0].name === '學費' && newCats[0].icon === '🎓' && newCats[0].kind === 'expense' && newCats[0].ledger_id === LEDGER, JSON.stringify(newCats));
+    check('新分類出現在分類格並自動選中', (await page.evaluate(() => document.querySelector('#edCats button.on')?.textContent.trim())) === '🎓學費');
+    check('新增後表單收起', !(await page.locator('#newCat').isVisible()));
+    await page.click('#edCats button[data-add]'); await page.fill('#ncName', '學費'); await page.click('#ncSave');
+    check('重複名稱不會再送出新增', newCats.length === 1);
     await page.click('#edClose'); await closed();
     // 7. 修改視窗裡刪除
     await page.click('#recent li.tx[data-id="T1"] .t'); await page.waitForSelector('#editDlg[open]');

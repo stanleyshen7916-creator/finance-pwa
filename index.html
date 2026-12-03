@@ -196,6 +196,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <div class="seg"><button id="edExp" type="button" class="on e">支出</button><button id="edInc" type="button" class="i">收入</button></div>
   <div class="amtbox"><span>NT$</span><input id="edAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="金額"></div>
   <label>分類</label><div id="edCats"></div>
+  <div id="newCat" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="ncIcon" maxlength="2" value="🏷️" aria-label="圖示" style="width:56px;flex:none;text-align:center"><input id="ncName" maxlength="10" placeholder="新分類名稱（例：學費）" aria-label="新分類名稱"><button id="ncSave" type="button">新增</button></div>
   <label for="edDate">日期</label>
   <div class="daterow"><div class="chips" id="edDates"><button type="button" data-d="0">今天</button><button type="button" data-d="-1">昨天</button></div><input id="edDate" type="date"></div>
   <label for="edText">說明</label><input id="edText" maxlength="60" placeholder="例：午餐、加油（可不填）">
@@ -210,6 +211,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=19"></script>
-<script type="module" src="app.js?v=19"></script>
+<script src="config.js?v=20"></script>
+<script type="module" src="app.js?v=20"></script>
 </body></html>
