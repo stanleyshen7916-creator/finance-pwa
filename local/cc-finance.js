@@ -1,6 +1,6 @@
 // Command Center 營運看板「我的記帳」資料來源（佇列 44.5）。由筆電 server.js 引用，不放進瀏覽器。
 // 只回彙總數字，不含商店與備註。資料不寫進 Notion。
-//   financeDaily()：今日、本月、近 30 天每日、本月分類前 8、待確認、待辨識（RPC dashboard_daily）
+//   financeDaily()：今日、本月、近 31 天每日（本月分析要含 1 號）、本月分類前 8、待確認、待辨識（RPC dashboard_daily）
 //   financeYear()：本年度累計、去年同期、每月對照、分類今年 vs 去年同期（RPC dashboard_year，011）
 // 環境變數（C:\AI_Agent\...\Runtime\.env）：FIN_SUPABASE_URL、FIN_SERVICE_KEY、FIN_LEDGER_ID（帳本 id）
 // server.js 的接法：
@@ -24,6 +24,6 @@ async function rpc(name, args, maxAgeMs = 60_000) {
   cache[name] = { at: Date.now(), data };
   return data;
 }
-const financeDaily = ({ days = 30 } = {}) => rpc('dashboard_daily', { p_days: days });
+const financeDaily = ({ days = 31 } = {}) => rpc('dashboard_daily', { p_days: days });
 const financeYear = () => rpc('dashboard_year', {});
 module.exports = { financeDaily, financeYear };
