@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=25';
-import { parse as parseSentence } from './nl-parse.js?v=25';
+import { parseInvoiceCsv } from './invoice-import.js?v=26';
+import { parse as parseSentence } from './nl-parse.js?v=26';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -169,18 +169,24 @@ async function loadMonth() {
 // ===== 待處理：刷卡沒有銀行、疑似重複 =====
 async function loadTodos() {
   const [noBank, banks, dups, merged] = await Promise.all([
-    run(sb.from('transactions').select('id,amount,occurred_on,created_at').eq('ledger_id', current.id).eq('source', 'card').is('bank', null).is('dup_of', null).order('created_at', { ascending: false }).limit(500)),
+    run(sb.from('transactions').select(TX_COLS + ',created_at').eq('ledger_id', current.id).eq('source', 'card').is('bank', null).is('dup_of', null).order('created_at', { ascending: false }).limit(500)),
     run(sb.from('transactions').select('bank').eq('ledger_id', current.id).not('bank', 'is', null).limit(500)),
     run(sb.rpc('dup_candidates', { p_ledger: current.id })),
     run(sb.from('transactions').select('id,amount,occurred_on,merchant,note,source').eq('ledger_id', current.id).not('dup_of', 'is', null).order('occurred_on', { ascending: false }).limit(50)),
   ]);
   const g = new Map();   // 同一次匯入的 created_at 相同＝同一批帳單
   for (const t of noBank || []) { if (!g.has(t.created_at)) g.set(t.created_at, []); g.get(t.created_at).push(t); }
-  bankGroups = [...g.values()]; dupPairs = dups || [];
-  const names = [...new Set([...(banks || []).map(b => b.bank).filter(Boolean), ...BANKS])].slice(0, 10);
+  bankGroups = [...g.values()].map(rows => rows.sort((a, b) => a.occurred_on.localeCompare(b.occurred_on))); dupPairs = dups || [];
+  (noBank || []).forEach(t => txIndex.set(t.id, t));   // 明細可以直接點開修改或刪除
+  const used = [...new Set((banks || []).map(b => b.bank).filter(Boolean))];
+  const names = [...used, ...BANKS.filter(n => !used.some(u => u.includes(n)))].slice(0, 10);
   show('bankCard', bankGroups.length > 0);
-  $('bankList').innerHTML = bankGroups.map((rows, i) => { const ds = rows.map(r => r.occurred_on).sort();
-    return `<li class="bankg" data-g="${i}"><div>${rows.length} 筆・${md(ds[0])}${ds[0] !== ds[ds.length - 1] ? '～' + md(ds[ds.length - 1]) : ''}・合計 ${money(rows.reduce((a, r) => a - r.amount, 0))}</div>
+  $('bankList').innerHTML = bankGroups.map((rows, i) => { const ds = rows.map(r => r.occurred_on);
+    const out = rows.filter(r => r.amount < 0).reduce((a, r) => a - r.amount, 0), back = rows.filter(r => r.amount > 0).reduce((a, r) => a + r.amount, 0);
+    const sums = [out ? `支出 ${money(out)}` : '', back ? `退款／折抵 ${money(back)}` : ''].filter(Boolean).join('・');
+    return `<li class="bankg" data-g="${i}"><div>${rows.length} 筆・${md(ds[0])}${ds[0] !== ds[ds.length - 1] ? '～' + md(ds[ds.length - 1]) : ''}・${sums}</div>
+      <ul class="bankrows">${rows.map(r => txRow(r, true)).join('')}</ul>
+      <div class="muted">點一筆可修改或刪除。選銀行會套用到上面這 ${rows.length} 筆：</div>
       <div class="chips">${names.map(n => `<button type="button" data-bank="${esc(n)}">${esc(n)}</button>`).join('')}</div>
       <div class="row" style="flex-wrap:nowrap"><input maxlength="20" placeholder="其他銀行名稱" aria-label="其他銀行名稱"><button type="button" data-apply>套用</button></div></li>`; }).join('');
   await drawDups();
@@ -212,6 +218,7 @@ async function drawDups() {
 }
 $('todoBar').onclick = () => showTab('tabImport');
 $('bankList').onclick = async e => {
+  if (e.target.closest('li.tx')) return onTx(e);
   const li = e.target.closest('li[data-g]'), chip = e.target.closest('button[data-bank]'); if (!li || !(chip || e.target.closest('[data-apply]'))) return;
   const bank = (chip ? chip.dataset.bank : li.querySelector('input').value).trim(); if (!bank) return toast('請輸入銀行名稱');
   await run(sb.from('transactions').update({ bank }).in('id', bankGroups[+li.dataset.g].map(r => r.id)));
@@ -557,7 +564,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v25'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v26'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {

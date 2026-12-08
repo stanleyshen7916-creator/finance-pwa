@@ -20,7 +20,10 @@ let tx = [
 ];
 // 022：品項分類、缺銀行、疑似重複
 const itemPatches = [], bankPatches = [], rpcs = [], dismissed = [];
-let noBank = [{ id: 'NB1', amount: -200, occurred_on: today, created_at: '2026-12-01T00:00:00Z' }, { id: 'NB2', amount: -300, occurred_on: today, created_at: '2026-12-01T00:00:00Z' }];
+let noBank = [
+  { id: 'NB1', amount: -200, occurred_on: today, created_at: '2026-12-01T00:00:00Z', merchant: '缺銀行商店甲', note: null, source: 'card', category_id: CAT_SHOP, needs_review: false, bank: null },
+  { id: 'NB2', amount: 300, occurred_on: today, created_at: '2026-12-01T00:00:00Z', merchant: '缺銀行退款乙', note: null, source: 'card', category_id: null, needs_review: false, bank: null },
+];
 let dups = [
   { keep_id: 'K1', keep_date: today, keep_source: 'csv', keep_title: '測試超市', drop_id: 'D1', drop_date: today, drop_source: 'card', drop_title: 'TEST MARKET', amount: 500 },
   { keep_id: 'K2', keep_date: today, keep_source: 'ocr', keep_title: '測試小吃', drop_id: 'D2', drop_date: today, drop_source: 'card', drop_title: 'TEST FOOD', amount: 90 },
@@ -209,7 +212,13 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     await page.click('nav button[data-tab="tabHome"]');
     check('首頁提示缺銀行與疑似重複', await page.locator('#todoBar').isVisible() && (await page.textContent('#todoText')) === '2 筆刷卡沒有銀行、2 組疑似重複', await page.textContent('#todoText'));
     await page.click('#todoBar'); await page.waitForSelector('#bankCard:not(.hidden)');
-    check('同一批缺銀行的刷卡合成一組（2 筆、合計 500）', (await page.locator('#bankList li').count()) === 1 && (await page.textContent('#bankList li')).includes('2 筆') && (await page.textContent('#bankList li')).includes('500'));
+    const g = await page.textContent('#bankList li.bankg');
+    check('同一批缺銀行的刷卡合成一組，支出與退款分開列', (await page.locator('#bankList li.bankg').count()) === 1 && ['2 筆', '支出 200', '退款／折抵 300'].every(x => g.includes(x)), g);
+    check('缺銀行卡片列出每一筆明細（商店、金額、正負號）', (await page.locator('#bankList li.tx').count()) === 2 && ['缺銀行商店甲', '-200', '缺銀行退款乙', '+300'].every(x => g.includes(x)), g);
+    if (process.env.SHOT_BANK) await page.locator('#bankCard').screenshot({ path: process.env.SHOT_BANK });
+    await page.click('#bankList li.tx[data-id="NB1"] .t'); await page.waitForSelector('#editDlg[open]');
+    check('點明細可開啟修改視窗', (await page.inputValue('#edText')) === '缺銀行商店甲' && (await page.inputValue('#edAmt')) === '200' && bankPatches.length === 0);
+    await page.click('#edClose'); await closed();
     await page.fill('#bankList input', '測試二銀'); await page.click('#bankList [data-apply]');
     await page.waitForSelector('#bankCard.hidden', { state: 'attached' });
     check('套用銀行：整批更新', bankPatches.length === 1 && bankPatches[0].bank === '測試二銀' && bankPatches[0].ids.includes('NB1') && bankPatches[0].ids.includes('NB2'), bankPatches);
