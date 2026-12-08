@@ -67,6 +67,13 @@ const J = (o) => ({ json: o });
     const j = r[0].json; assert.strictEqual(j.ok, true); assert.strictEqual(j.rpc, 'import_invoice_photo'); assert.strictEqual(j.body.p_upload, 'u2');
     const inv = j.body.p_invoices[0]; assert.strictEqual(inv.no, 'AB12345678'); assert.strictEqual(inv.date, '2026-11-27'); assert.strictEqual(inv.total, 680); assert.strictEqual(inv.items.length, 2); assert.strictEqual(inv.seller_tax_id, '12345678');
   });
+  await t('N09b 發票品項分類：有把握的帶分類、分不出的標 unsure、折扣行與單品項不標', async () => {
+    const r = L.normalizeInvoices({ invoices: [
+      { date: '2026-12-01', total: 250, items: [{ name: '便當', amount: 200, category: '餐飲', confidence: 0.9 }, { name: '怪東西', amount: 60, category: '餐飲', confidence: 0.3 }, { name: '折扣', amount: -10 }] },
+      { date: '2026-12-01', total: 50, items: [{ name: '單一品項', amount: 50 }] }] }, { categories: ['餐飲'] });
+    const [a, b, c] = r.invoices[0].items;
+    assert.strictEqual(a.category, '餐飲'); assert.ok(!a.unsure); assert.strictEqual(b.category, null); assert.strictEqual(b.unsure, true); assert.ok(!c.unsure && !r.invoices[1].items[0].unsure);
+  });
   await t('N10 整理明細：發票沒辨識出任何一張 → ok=false 與重拍建議', async () => {
     const r = await runCode('整理明細', { input: [J({ message: { content: '{"invoices":[{"date":"不是日期","total":0}]}' } })], refs: { '已取得這張？': claimedInv, '分類清單': [J({ categories: [] })] } });
     assert.strictEqual(r[0].json.ok, false); assert.ok(r[0].json.error.includes('沒有辨識出任何發票'));

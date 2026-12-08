@@ -8,6 +8,7 @@
       <div class="fin-seg" role="group" aria-label="圖表">
         <button type="button" data-mode="month" aria-pressed="true">每月對照</button>
         <button type="button" data-mode="cum" aria-pressed="false">累計走勢</button>
+        <button type="button" data-mode="now" aria-pressed="false">本月分析</button>
       </div>
       <a href="https://stanleyshen7916-creator.github.io/finance-pwa/" target="_blank" rel="noopener">開啟 App ›</a>
     </div>
@@ -18,13 +19,14 @@
     <div><small>今年累計結餘</small><b id="finNet">–</b><em id="finNetCmp"></em></div>
     <div><small>今日消費</small><b id="finToday">–</b><em id="finCnt"></em></div>
   </div>
+  <div class="fin-month" id="finMonthStats" hidden></div>
   <div class="fin-body">
     <div class="fin-chart">
       <div class="fin-legend"><span class="fin-k fin-k-now"></span><span id="finLgNow">今年</span><span class="fin-k fin-k-last"></span><span id="finLgLast">去年</span><span class="fin-note" id="finChartNote"></span></div>
       <svg id="finChart" viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="今年與去年每月支出對照"></svg>
       <div class="fin-axis" id="finAxis"></div>
     </div>
-    <table class="fin-cats" aria-label="分類支出：今年與去年同期">
+    <table class="fin-cats" id="finCatTable" aria-label="分類支出：今年與去年同期">
       <thead><tr><th>分類</th><th>今年</th><th>去年同期</th><th>增減</th></tr></thead>
       <tbody id="finCats"><tr><td colspan="4">讀取中…</td></tr></tbody>
     </table>
@@ -53,6 +55,9 @@
 .fin-cats th{text-align:right;font-weight:500;opacity:.7;padding:4px 6px;border-bottom:1px solid rgba(148,163,184,.25)}
 .fin-cats th:first-child,.fin-cats td:first-child{text-align:left}
 .fin-cats td{text-align:right;padding:4px 6px;font-variant-numeric:tabular-nums}
+.fin-month{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 10px;font-size:13px}.fin-month[hidden]{display:none}
+.fin-month b{font-size:15px;margin-left:4px;font-variant-numeric:tabular-nums}
+.fin-share{display:inline-block;height:6px;border-radius:3px;background:#38bdf8;vertical-align:middle}
 .fin-foot{font-size:12px;opacity:.7;margin-top:10px}
 @media (max-width:900px){.fin-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.fin-body{grid-template-columns:1fr}}
 </style>
@@ -68,9 +73,54 @@
     const cls = pct === 0 ? '' : ((pct > 0) === lowerIsBetter ? 'fin-up' : 'fin-down');
     return `<span class="${cls}">${pct > 0 ? '▲' : pct < 0 ? '▼' : '＝'} ${Math.abs(pct)}%</span> <span>去年同期 ${fmt(last)}</span>`;
   };
-  let year = null, mode = 'month';
+  let year = null, day = null, mode = 'month';
+  const grid = (W, H) => [1, 2, 3].map(i => `<line x1="0" x2="${W}" y1="${H / 4 * i}" y2="${H / 4 * i}" stroke="rgba(148,163,184,.15)"/>`).join('');
+  const table = (head, rows, empty) => {
+    $f('finCatTable').tHead.innerHTML = '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>';
+    $f('finCats').innerHTML = rows || `<tr><td colspan="4">${empty}</td></tr>`;
+  };
+  // 本月分析：只用 /api/finance/daily 的彙總（每日支出、本月分類前 8），上月整月取自年度資料
+  function drawMonth() {
+    const svg = $f('finChart'), W = 600, H = 200, pad = 6, box = $f('finMonthStats');
+    if (!day || day.error) { box.textContent = '本月資料讀取失敗'; svg.innerHTML = ''; $f('finAxis').innerHTML = ''; table(['分類', '本月', '占比', ''], '', '本月資料讀取失敗'); return; }
+    const asOf = String(year.as_of), ym = asOf.slice(0, 7), m = Number(asOf.slice(5, 7)), d = Number(asOf.slice(8, 10));
+    const dim = new Date(Number(asOf.slice(0, 4)), m, 0).getDate();
+    const vals = Array(dim).fill(0);
+    (day.daily || []).forEach(x => { if (String(x.day).startsWith(ym)) vals[Number(String(x.day).slice(8, 10)) - 1] = Number(x.expense); });
+    const total = Number(day.month_expense || 0), past = vals.slice(0, d), top = Math.max(0, ...past), active = past.filter(v => v > 0).length;
+    const prev = m > 1 ? Number(((year.months || [])[m - 2] || {}).expense || 0) : 0;
+    const stat = (k, v) => `<span>${k}<b>${v}</b></span>`;
+    box.innerHTML = stat('本月支出', fmt(total)) + stat('收入', fmt(day.month_income)) + stat('日均', fmt(Math.round(total / d)))
+      + stat('最高單日', top ? `${m}/${past.indexOf(top) + 1}　${fmt(top)}` : '—') + stat('有消費天數', `${active}／${d} 天`)
+      + stat('上月整月', prev ? fmt(prev) : '無資料');
+    const max = Math.max(1, ...vals), cw = W / dim;
+    svg.innerHTML = grid(W, H) + vals.map((v, i) => { const h = v > 0 ? Math.max(2, v / max * (H - pad * 2)) : 0;
+      return `<rect x="${(cw * i + cw * 0.15).toFixed(1)}" y="${(H - pad - h).toFixed(1)}" width="${(cw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" fill="#38bdf8"><title>${m}/${i + 1}：${fmt(v)}</title></rect>`; }).join('');
+    $f('finAxis').style.gridTemplateColumns = `repeat(${dim},1fr)`;
+    $f('finAxis').innerHTML = vals.map((_, i) => `<span>${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ''}</span>`).join('');
+    $f('finChartNote').textContent = `${m} 月每日支出（到 ${m}/${d}）`;
+    const cats = (day.by_category || []).map(c => ({ name: `${c.icon} ${c.category}`, total: Number(c.total) }));
+    const rest = total - cats.reduce((a, c) => a + c.total, 0);
+    if (rest > 0) cats.push({ name: '其餘分類', total: rest });
+    table(['分類', '本月', '占比', ''], cats.map(c => { const p = total ? c.total / total * 100 : 0;
+      return `<tr><td>${esc(c.name)}</td><td>${fmt(c.total)}</td><td>${Math.round(p)}%</td><td style="text-align:left;width:30%"><span class="fin-share" style="width:${Math.max(2, p).toFixed(0)}%"></span></td></tr>`; }).join(''), '本月尚無支出');
+  }
+  function drawYearTable() {
+    const cats = year.by_category || [];
+    table(['分類', '今年', '去年同期', '增減'], cats.map(c => {
+      const t = Number(c.total), l = Number(c.last_total), p = l ? Math.round((t - l) / l * 100) : null;
+      return `<tr><td>${esc(c.icon)} ${esc(c.category)}</td><td>${fmt(t)}</td><td>${l ? fmt(l) : '—'}</td><td class="${p == null || p === 0 ? '' : p > 0 ? 'fin-up' : 'fin-down'}">${p == null ? '—' : (p > 0 ? '▲' : p < 0 ? '▼' : '＝') + ' ' + Math.abs(p) + '%'}</td></tr>`;
+    }).join(''), '今年尚無分類支出');
+  }
   function draw() {
     if (!year) return;
+    const isNow = mode === 'now';
+    $f('finMonthStats').hidden = !isNow;
+    document.querySelectorAll('#finCard .fin-legend > :not(.fin-note)').forEach(e => { e.style.display = isNow ? 'none' : ''; });
+    if (isNow) return drawMonth();
+    drawYearTable();
+    $f('finAxis').style.gridTemplateColumns = '';
+    $f('finAxis').innerHTML = Array.from({ length: 12 }, (_, i) => `<span>${i + 1}月</span>`).join('');
     const svg = $f('finChart'), W = 600, H = 200, pad = 6, nowM = Number(String(year.as_of).slice(5, 7)) || 12;
     const ms = year.months || [];
     let now, last, note;
@@ -111,9 +161,8 @@
     try {
       const [y, d] = await Promise.all(['/api/finance/year', '/api/finance/daily'].map(u => fetch(u, { cache: 'no-store' }).then(r => r.json())));
       if (y.error) { $f('finFoot').textContent = y.error; return; }
-      year = y;
+      year = y; day = d;
       $f('finYear').textContent = y.year; $f('finLgNow').textContent = `${y.year} 年`; $f('finLgLast').textContent = `${y.year - 1} 年`;
-      $f('finAxis').innerHTML = Array.from({ length: 12 }, (_, i) => `<span>${i + 1}月</span>`).join('');
       $f('finYtd').textContent = fmt(y.ytd_expense); $f('finYtdCmp').innerHTML = cmp(y.ytd_expense, y.last_ytd_expense);
       $f('finMtd').textContent = fmt(y.mtd_expense); $f('finMtdCmp').innerHTML = cmp(y.mtd_expense, y.last_mtd_expense);
       const net = Number(y.ytd_income) - Number(y.ytd_expense), lastNet = Number(y.last_ytd_income) - Number(y.last_ytd_expense);
@@ -121,13 +170,8 @@
       $f('finNetCmp').innerHTML = (y.last_ytd_income || y.last_ytd_expense) ? `<span>去年同期 ${fmt(lastNet)}</span>` : '<span>收入 ' + fmt(y.ytd_income) + '</span>';
       $f('finToday').textContent = d && !d.error ? fmt(d.today) : '–';
       $f('finCnt').innerHTML = `<span>今年 ${fmt(y.ytd_count)} 筆｜去年同期 ${fmt(y.last_ytd_count)} 筆</span>`;
-      const cats = y.by_category || [];
-      $f('finCats').innerHTML = cats.length ? cats.map(c => {
-        const t = Number(c.total), l = Number(c.last_total), p = l ? Math.round((t - l) / l * 100) : null;
-        return `<tr><td>${esc(c.icon)} ${esc(c.category)}</td><td>${fmt(t)}</td><td>${l ? fmt(l) : '—'}</td><td class="${p == null || p === 0 ? '' : p > 0 ? 'fin-up' : 'fin-down'}">${p == null ? '—' : (p > 0 ? '▲' : p < 0 ? '▼' : '＝') + ' ' + Math.abs(p) + '%'}</td></tr>`;
-      }).join('') : '<tr><td colspan="4">今年尚無分類支出</td></tr>';
       draw();
-      const extra = d && !d.error ? `待確認 ${fmt(d.needs_review)} 筆｜帳單待辨識 ${fmt(d.pending_uploads)} 張｜` : '';
+      const extra = d && !d.error ? `待確認 ${fmt(d.needs_review)} 筆｜${d.dup_pending ? `疑似重複 ${fmt(d.dup_pending)} 組｜` : ''}帳單待辨識 ${fmt(d.pending_uploads)} 張｜` : '';
       $f('finFoot').textContent = `同期＝去年 1/1 到去年的今天（${String(y.as_of).slice(5).replace('-', '/')}）｜${extra}更新 ${new Date(y.generated_at || Date.now()).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
     } catch (e) { $f('finFoot').textContent = '記帳資料讀取失敗'; }
   }

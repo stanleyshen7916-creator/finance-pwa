@@ -90,7 +90,10 @@ function normalizeInvoices(result, { now = new Date(), categories = [] } = {}) {
     const date = toDate(inv?.date, now.getFullYear(), now.getMonth() + 1), total = toAmount(inv?.total ?? 0);
     const items = (Array.isArray(inv?.items) ? inv.items : []).map(it => ({
       name: String(it?.name ?? '').trim().slice(0, 80), qty: num(it?.qty), price: num(it?.price), amount: toAmount(it?.amount),
+      category: categories.includes(it?.category) && Number(it?.confidence) >= 0.8 ? it.category : null,
     })).filter(it => it.name && Number.isFinite(it.amount));
+    // 多品項發票裡模型分不出的品項（折扣行不算）：標 unsure，App 列入待確認
+    if (items.length > 1) for (const it of items) if (!it.category && it.amount > 0) it.unsure = true;
     const sum = items.reduce((a, i) => a + i.amount, 0);
     if (!date || !(total > 0 || sum > 0)) { skipped++; continue; }
     const no = String(inv?.no ?? '').replace(/[\s-]/g, '').toUpperCase();
@@ -107,14 +110,15 @@ function normalizeInvoices(result, { now = new Date(), categories = [] } = {}) {
 function buildPrompt(categories, kind = 'card') {
   if (kind === 'invoice') {
     return `你是台灣發票辨識器。圖片是一張或多張發票或消費收據（電子發票證明聯、發票明細、手開發票）。
-只回傳 JSON：{"invoices":[{"no":發票號碼字串或 null,"date":"YYYY-MM-DD","seller":店家名稱,"seller_tax_id":8 位數統一編號字串或 null,"total":總計金額數字,"category":分類或 null,"confidence":0到1,"items":[{"name":品名,"qty":數量,"price":單價,"amount":小計}]}]}
+只回傳 JSON：{"invoices":[{"no":發票號碼字串或 null,"date":"YYYY-MM-DD","seller":店家名稱,"seller_tax_id":8 位數統一編號字串或 null,"total":總計金額數字,"category":分類或 null,"confidence":0到1,"items":[{"name":品名,"qty":數量,"price":單價,"amount":小計,"category":分類或 null,"confidence":0到1}]}]}
 規則：
 1. no 是 2 個英文字母＋8 位數字（例：AB-12345678 寫成 AB12345678）；看不清楚或沒有就填 null。
 2. date 一律用西元 YYYY-MM-DD。發票上常是民國年（115 年 11 月 27 日 ＝ 2026-11-27）：民國年加 1911。
 3. total 是發票上的「總計」（含稅應付金額），數字，不含逗號與貨幣符號。
 4. items 列出每個品項；折扣、折讓用負數；看不清楚的品項略過，不要猜。沒有品項明細就給空陣列。
 5. category 只能從這些選一個，不確定就填 null：${categories.join('、')}。confidence 是你對分類的把握。
-6. 同一張圖有好幾張發票就都列出來。不要輸出信用卡號、載具條碼、買方統編。`;
+6. 每個品項也各自判斷 category（同樣只能從上面的分類選）與 confidence：同一張發票的食物和日用品要分開；看品名分不出就填 null，不要猜。
+7. 同一張圖有好幾張發票就都列出來。不要輸出信用卡號、載具條碼、買方統編。`;
   }
   return `你是信用卡帳單辨識器。圖片是一張台灣信用卡帳單（紙本照片或 Email 截圖）。
 只回傳 JSON：{"bank":銀行名稱字串或 null,"statement_month":"YYYY-MM","statement_total":帳單上「本期新增消費／消費合計」數字或 null,"lines":[{"date":"帳單原樣（如 1151107）或 YYYY-MM-DD","merchant":"商店名稱","amount":數字,"category":"分類或 null","confidence":0到1}]}

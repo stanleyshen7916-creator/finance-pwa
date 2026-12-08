@@ -18,6 +18,14 @@ let tx = [
   { id: 'T2', amount: -850, occurred_on: today, note: '測試商店X', merchant: '測試商店X', source: 'card', category_id: null, needs_review: true, bank: '測試銀行' },
   { id: 'T3', amount: 30000, occurred_on: today, note: '薪水', merchant: null, source: 'manual', category_id: CAT_SALARY, needs_review: false, bank: null },
 ];
+// 022：品項分類、缺銀行、疑似重複
+const itemPatches = [], bankPatches = [], rpcs = [], dismissed = [];
+let noBank = [{ id: 'NB1', amount: -200, occurred_on: today, created_at: '2026-12-01T00:00:00Z' }, { id: 'NB2', amount: -300, occurred_on: today, created_at: '2026-12-01T00:00:00Z' }];
+let dups = [
+  { keep_id: 'K1', keep_date: today, keep_source: 'csv', keep_title: '測試超市', drop_id: 'D1', drop_date: today, drop_source: 'card', drop_title: 'TEST MARKET', amount: 500 },
+  { keep_id: 'K2', keep_date: today, keep_source: 'ocr', keep_title: '測試小吃', drop_id: 'D2', drop_date: today, drop_source: 'card', drop_title: 'TEST FOOD', amount: 90 },
+];
+let items = [{ id: 'I1', name: '便當', amount: 200, category_id: null, needs_review: false }, { id: 'I2', name: '衛生紙', amount: 100, category_id: null, needs_review: true }];
 const patches = [], inserts = [], rules = [], uploads = [], newCats = [], catPatches = [];
 let passed = 0, failed = 0, seq = 0;
 const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  實際：' + JSON.stringify(got))); };
@@ -45,9 +53,22 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p.startsWith('/storage/v1/object/')) return json({ Key: p.slice(19) });
     if (p === '/rest/v1/statement_uploads') { if (m === 'POST') { uploads.push(JSON.parse(req.postData())); return json([]); } return json([...uploads.map((u, i) => ({ ...u, status: 'pending', error: null, created_at: '2026-12-02T08:18:00' })), { kind: 'card', status: 'done', error: null, created_at: '2026-12-01T08:00:00' }, { kind: 'card', status: 'failed', error: '本機辨識連續逾時 3 次', created_at: '2026-12-01T09:00:00' }]); }
     if (p === '/rest/v1/import_runs') return json([{ source: 'card', period: '2026-12', title: '台新銀行 信用卡帳單', inserted: 20, duplicates: 0, needs_review: 0, note: '對帳：20 筆｜✓ 與帳單合計相符', created_at: '2026-12-03T09:00:00' }, { source: 'card', period: '2026-12', title: '某銀行 信用卡帳單', inserted: 5, duplicates: 0, needs_review: 1, note: '對帳：5 筆｜⚠ 1 筆日期異常', created_at: '2026-12-03T08:00:00' }]);
+    if (p === '/rest/v1/rpc/monthly_summary') return json(items.some(i => i.category_id) ? [{ category_id: CAT_SHOP, category: '購物', icon: '🛍️', kind: 'expense', total: 100, tx_count: 1 }] : []);
+    if (p === '/rest/v1/rpc/dup_candidates') return json(dups);
+    if (p === '/rest/v1/rpc/merge_duplicate' || p === '/rest/v1/rpc/unmerge_duplicate') { const b = JSON.parse(req.postData()); rpcs.push({ fn: p.split('/').pop(), ...b }); dups = dups.filter(d => d.drop_id !== b.p_drop); return json(null); }
+    if (p === '/rest/v1/dup_dismissed') { const b = JSON.parse(req.postData()); dismissed.push(b); dups = dups.filter(d => d.drop_id !== b.drop_id); return json([]); }
+    if (p === '/rest/v1/transaction_items') {
+      if (m === 'PATCH') { const id = u.searchParams.get('id').slice(3), b = JSON.parse(req.postData()); itemPatches.push({ id, ...b }); items = items.map(i => i.id === id ? { ...i, ...b } : i); return json([]); }
+      if (u.searchParams.get('transaction_id')) return json(items);
+      return json(items.filter(i => i.category_id).map(i => ({ transaction_id: 'T4', category_id: i.category_id, amount: i.amount })));
+    }
     if (p.startsWith('/rest/v1/rpc/')) return json([]);
     if (p === '/rest/v1/transactions') {
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
+      if (m === 'PATCH' && id.startsWith('in.')) { bankPatches.push({ ids: id, ...JSON.parse(req.postData()) }); noBank = []; return json([]); }
+      if (u.searchParams.get('bank') === 'is.null') return json(noBank);
+      if (u.searchParams.get('bank') === 'not.is.null') return json([{ bank: '測試銀行' }]);
+      if (u.searchParams.get('dup_of') === 'not.is.null') return json(rpcs.some(r => r.fn === 'merge_duplicate') && !rpcs.some(r => r.fn === 'unmerge_duplicate') ? [{ id: 'D1', amount: -500, occurred_on: today, merchant: 'TEST MARKET', note: null, source: 'card' }] : []);
       if (m === 'PATCH') { const b = JSON.parse(req.postData()); patches.push({ id, ...b }); tx = tx.map(t => t.id === id ? { ...t, ...b } : t); return json([]); }
       if (m === 'DELETE') { tx = tx.filter(t => t.id !== id); return json([]); }
       if (m === 'POST') { const b = JSON.parse(req.postData()); const rows = Array.isArray(b) ? b : [b]; rows.forEach(r => { inserts.push(r); tx.unshift({ id: 'N' + (++seq), merchant: null, source: 'manual', needs_review: false, bank: null, ...r }); }); return json([]); }
@@ -180,6 +201,39 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     check('上傳紀錄標示「發票照片」與「帳單照片」', (await page.textContent('#uploads')).includes('發票照片') && (await page.textContent('#uploads')).includes('帳單照片'));
     check('已匯入（done）的上傳不顯示，失敗的留著並顯示原因', !(await page.textContent('#uploads')).includes('已匯入') && (await page.textContent('#uploads')).includes('失敗') && (await page.textContent('#uploads')).includes('連續逾時 3 次'));
     check('匯入紀錄只留有警示的（日期異常），正常對帳不顯示', await page.locator('#runsCard').isVisible() && (await page.textContent('#importRuns')).includes('日期異常') && !(await page.textContent('#importRuns')).includes('與帳單合計相符'));
+    // 7c. 待處理：首頁提示 → 匯入頁；缺銀行、疑似重複
+    await page.click('nav button[data-tab="tabHome"]');
+    check('首頁提示缺銀行與疑似重複', await page.locator('#todoBar').isVisible() && (await page.textContent('#todoText')) === '2 筆刷卡沒有銀行、2 組疑似重複', await page.textContent('#todoText'));
+    await page.click('#todoBar'); await page.waitForSelector('#bankCard:not(.hidden)');
+    check('同一批缺銀行的刷卡合成一組（2 筆、合計 500）', (await page.locator('#bankList li').count()) === 1 && (await page.textContent('#bankList li')).includes('2 筆') && (await page.textContent('#bankList li')).includes('500'));
+    await page.fill('#bankList input', '測試二銀'); await page.click('#bankList [data-apply]');
+    await page.waitForSelector('#bankCard.hidden', { state: 'attached' });
+    check('套用銀行：整批更新', bankPatches.length === 1 && bankPatches[0].bank === '測試二銀' && bankPatches[0].ids.includes('NB1') && bankPatches[0].ids.includes('NB2'), bankPatches);
+    await page.click('#dupList li[data-i="0"] [data-same]');
+    await page.waitForFunction(() => document.querySelectorAll('#dupList li').length === 1);
+    check('「同一筆」：保留發票、排除刷卡', rpcs[0].fn === 'merge_duplicate' && rpcs[0].p_keep === 'K1' && rpcs[0].p_drop === 'D1', rpcs);
+    await page.click('#dupList li[data-i="0"] [data-diff]');
+    await page.waitForSelector('#dupCard.hidden', { state: 'attached' });
+    check('「不是」：記下來不再詢問', dismissed.length === 1 && dismissed[0].keep_id === 'K2' && dismissed[0].drop_id === 'D2' && dismissed[0].ledger_id === LEDGER, dismissed);
+    await page.click('#mergedSum'); await page.click('#mergedList [data-undo]');
+    await page.waitForSelector('#mergedCard.hidden', { state: 'attached' });
+    check('已合併的可以還原', rpcs.some(r => r.fn === 'unmerge_duplicate' && r.p_drop === 'D1'), rpcs);
+    // 7d. 發票品項分類
+    tx.unshift({ id: 'T4', amount: -300, occurred_on: today, note: '便當', merchant: '測試超市', source: 'ocr', category_id: CAT_FOOD, needs_review: true, bank: null });
+    await page.click('nav button[data-tab="tabHome"]'); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForSelector('#recent li.tx[data-id="T4"]', { timeout: 5000 });
+    await page.click('#recent li.tx[data-id="T4"] .t'); await page.waitForSelector('#edItemBox:not(.hidden)');
+    check('發票修改視窗列出品項，分不出的標「待確認」', (await page.locator('#edItems li').count()) === 2 && (await page.textContent('#edItems')).includes('待確認'));
+    const before = rules.length;
+    await page.selectOption('#edItems select[data-i="1"]', CAT_SHOP); await page.click('#edSave'); await closed();
+    const ip = itemPatches.find(x => x.id === 'I2');
+    check('存檔寫回品項分類並解除待確認', ip && ip.category_id === CAT_SHOP && ip.needs_review === false && !itemPatches.some(x => x.id === 'I1'), itemPatches);
+    check('改過的品項名稱記成規則', rules.length === before + 1 && JSON.stringify(rules[before]).includes('衛生紙'), rules.slice(before));
+    await page.click('nav button[data-tab="tabChart"]');
+    await page.waitForFunction(() => document.querySelector('#top5 li.tx[data-id="T4"]'), null, { timeout: 5000 });
+    await page.click(`#legend li[data-cat="${CAT_SHOP}"]`);
+    const row = await page.textContent('#catDetail li.tx[data-id="T4"]');
+    check('分類明細只算該分類的品項金額（100），並標示整張 300', row.includes('部分品項（整張 300）') && row.includes('-100'), row);
     // 8. 版本一致、有新版時頂端提示
     const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);

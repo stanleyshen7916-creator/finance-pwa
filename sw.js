@@ -1,6 +1,6 @@
 // 只快取靜態外殼；Supabase API 一律走網路
-const C = 'fin-shell-v23';   // 改版時同步改 app.js 的 APP_VERSION、version.json、各檔的 ?v=
-const SHELL = ['./', './index.html', './app.js?v=23', './invoice-import.js?v=23', './nl-parse.js?v=23', './config.js?v=23', './manifest.webmanifest', './icon.svg'];
+const C = 'fin-shell-v24';   // 改版時同步改 app.js 的 APP_VERSION、version.json、各檔的 ?v=
+const SHELL = ['./', './index.html', './app.js?v=24', './invoice-import.js?v=24', './nl-parse.js?v=24', './config.js?v=24', './manifest.webmanifest', './icon.svg'];
 // version.json 一律走網路、不快取（用來判斷有沒有新版）
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));
