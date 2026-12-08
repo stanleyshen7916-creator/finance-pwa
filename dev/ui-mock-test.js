@@ -65,6 +65,10 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p.startsWith('/rest/v1/rpc/')) return json([]);
     if (p === '/rest/v1/transactions') {
       const id = (u.searchParams.get('id') || '').replace('eq.', '');
+      if (m === 'GET' && id.startsWith('in.')) return json([
+        { id: 'K1', category_id: CAT_FOOD, bank: null, external_ref: 'AB12345678', transaction_items: [{ name: '測試便當', amount: 500, line_no: 1 }] },
+        { id: 'D1', category_id: CAT_SHOP, bank: '測試銀行', external_ref: 'card:x', transaction_items: [] },
+      ]);
       if (m === 'PATCH' && id.startsWith('in.')) { bankPatches.push({ ids: id, ...JSON.parse(req.postData()) }); noBank = []; return json([]); }
       if (u.searchParams.get('bank') === 'is.null') return json(noBank);
       if (u.searchParams.get('bank') === 'not.is.null') return json([{ bank: '測試銀行' }]);
@@ -209,6 +213,10 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     await page.fill('#bankList input', '測試二銀'); await page.click('#bankList [data-apply]');
     await page.waitForSelector('#bankCard.hidden', { state: 'attached' });
     check('套用銀行：整批更新', bankPatches.length === 1 && bankPatches[0].bank === '測試二銀' && bankPatches[0].ids.includes('NB1') && bankPatches[0].ids.includes('NB2'), bankPatches);
+    const recs = await page.locator('#dupList li[data-i="0"] .rec').allTextContents();
+    check('疑似重複兩筆各自完整呈現（來源、名稱、金額、分類、號碼／銀行、品項）', recs.length === 2
+      && ['發票', '測試超市', '500', 'AB12345678', '測試便當'].every(x => recs[0].includes(x)) && ['信用卡', 'TEST MARKET', '500', '測試銀行'].every(x => recs[1].includes(x)), recs);
+    if (process.env.SHOT) await page.locator('#dupCard').screenshot({ path: process.env.SHOT });
     await page.click('#dupList li[data-i="0"] [data-same]');
     await page.waitForFunction(() => document.querySelectorAll('#dupList li').length === 1);
     check('「同一筆」：保留發票、排除刷卡', rpcs[0].fn === 'merge_duplicate' && rpcs[0].p_keep === 'K1' && rpcs[0].p_drop === 'D1', rpcs);

@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=24';
-import { parse as parseSentence } from './nl-parse.js?v=24';
+import { parseInvoiceCsv } from './invoice-import.js?v=25';
+import { parse as parseSentence } from './nl-parse.js?v=25';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -183,15 +183,32 @@ async function loadTodos() {
     return `<li class="bankg" data-g="${i}"><div>${rows.length} 筆・${md(ds[0])}${ds[0] !== ds[ds.length - 1] ? '～' + md(ds[ds.length - 1]) : ''}・合計 ${money(rows.reduce((a, r) => a - r.amount, 0))}</div>
       <div class="chips">${names.map(n => `<button type="button" data-bank="${esc(n)}">${esc(n)}</button>`).join('')}</div>
       <div class="row" style="flex-wrap:nowrap"><input maxlength="20" placeholder="其他銀行名稱" aria-label="其他銀行名稱"><button type="button" data-apply>套用</button></div></li>`; }).join('');
-  const side = (s, date, title) => `<div><strong>${esc(title || '（沒有名稱）')}</strong> <span class="muted">${md(date)}・${SRC[s] || s}</span></div>`;
-  show('dupCard', dupPairs.length > 0);
-  $('dupList').innerHTML = dupPairs.slice(0, 20).map((p, i) => `<li class="pair" data-i="${i}">${side(p.keep_source, p.keep_date, p.keep_title)}${side(p.drop_source, p.drop_date, p.drop_title)}
-    <div class="acts2"><b class="neg" style="flex:1;align-self:center">${money(p.amount)}</b><button type="button" data-same>同一筆</button><button type="button" class="ghost" data-diff>不是</button></div></li>`).join('');
+  await drawDups();
   show('mergedCard', (merged || []).length > 0);
   $('mergedSum').textContent = `已合併的重複（${(merged || []).length} 筆不計入）›`;
   $('mergedList').innerHTML = (merged || []).map(t => `<li class="row" data-id="${t.id}" style="flex-wrap:nowrap"><span style="flex:1;min-width:0">${esc(t.merchant || t.note || '')} <span class="muted">${md(t.occurred_on)}・${money(Math.abs(t.amount))}</span></span><button type="button" class="link" data-undo>還原</button></li>`).join('');
   const todo = [bankGroups.length ? `${bankGroups.reduce((a, r) => a + r.length, 0)} 筆刷卡沒有銀行` : '', dupPairs.length ? `${dupPairs.length} 組疑似重複` : ''].filter(Boolean);
   $('todoText').textContent = todo.join('、'); show('todoBar', todo.length > 0);
+}
+// 兩筆各自一張明細卡：來源、名稱、金額、日期、分類、銀行或發票號碼、品項，才判斷得出是不是同一筆
+async function drawDups() {
+  const list = dupPairs.slice(0, 20);
+  show('dupCard', list.length > 0);
+  if (!list.length) { $('dupList').innerHTML = ''; return; }
+  const ids = [...new Set(list.flatMap(p => [p.keep_id, p.drop_id]))];
+  const rows = await run(sb.from('transactions').select('id,category_id,bank,external_ref,transaction_items(name,amount,line_no)').in('id', ids));
+  const info = new Map((rows || []).map(r => [r.id, r]));
+  const box = (tag, id, source, date, title, amount) => {
+    const r = info.get(id) || {}, c = catOf(r), no = /^[A-Z]{2}\d{8}$/.test(r.external_ref || '') ? r.external_ref : '';
+    const items = [...(r.transaction_items || [])].sort((x, y) => x.line_no - y.line_no);
+    const facts = [`${md(date)}（週${WD[new Date(date + 'T00:00:00').getDay()]}）`, c ? `${c.icon || ''} ${c.name}` : '未分類', r.bank || '', no ? '發票號碼 ' + no : ''].filter(Boolean);
+    return `<div class="rec"><div class="rh"><span class="tag">${SRC[source] || source}</span><span class="muted">${tag}</span><b class="neg">${money(amount)}</b></div>
+      <div class="rt">${esc(title || '（沒有名稱）')}</div><div class="muted">${esc(facts.join('・'))}</div>
+      ${items.length ? `<div class="muted ri">${items.slice(0, 5).map(i => `${esc(i.name)}　${money(i.amount)}`).join('<br>')}${items.length > 5 ? `<br>…另有 ${items.length - 5} 項` : ''}</div>` : ''}</div>`;
+  };
+  $('dupList').innerHTML = list.map((p, i) => `<li class="pair" data-i="${i}"><div class="muted">第 ${i + 1} 組</div>
+    ${box('合併後保留', p.keep_id, p.keep_source, p.keep_date, p.keep_title, p.amount)}${box('合併後不計入', p.drop_id, p.drop_source, p.drop_date, p.drop_title, p.amount)}
+    <div class="acts2"><button type="button" data-same>同一筆，只算一次</button><button type="button" class="ghost" data-diff>不是，兩筆都算</button></div></li>`).join('');
 }
 $('todoBar').onclick = () => showTab('tabImport');
 $('bankList').onclick = async e => {
@@ -540,7 +557,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v24'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v25'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {
