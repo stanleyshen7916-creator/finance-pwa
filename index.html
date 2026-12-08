@@ -43,7 +43,8 @@ li{list-style:none;padding:10px 0;border-bottom:1px solid var(--line)}li:last-ch
 #todoBar{width:100%;display:flex;align-items:center;gap:8px;background:#eef2ff;color:var(--pri);border:1.5px solid #c7d2fe;text-align:left;padding:12px 14px;margin:6px 0 0}
 #todoBar span{flex:1}
 #edItems li{display:flex;gap:8px;align-items:center;padding:6px 0}#edItems .n{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#edItems select{flex:0 0 128px;padding:6px 8px;font-size:14px}#edItems b{font-size:14px}
-.pair .muted{font-size:13px}.pair .acts2{display:flex;gap:8px;margin-top:8px}.pair .acts2 button{padding:8px 14px;font-size:14px}
+.pair .muted{font-size:13px}.pair .acts2{display:flex;gap:8px;margin-top:8px}.pair .acts2 button{flex:1;padding:10px 6px;font-size:14px}
+.rec{border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:6px;overflow-wrap:anywhere}.rec .rh{display:flex;align-items:center;gap:8px}.rec .rh b{margin-left:auto;font-size:17px}.rec .rt{font-weight:600;margin-top:4px}.rec .ri{border-top:1px dashed var(--line);margin-top:6px;padding-top:4px}
 .bankg .chips{margin:8px 0}.bankg input{padding:9px 12px}
 /* 記一筆 */
 #nlInput{width:100%;font-size:18px;padding:15px 16px}
@@ -172,7 +173,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
       <p class="muted" id="uploadInfo">可多張。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。辨識完照片會刪除。發票有號碼的，和 CSV 匯入的同一張不會重複。</p>
       <ul id="uploads"></ul></div>
     <div class="card hidden" id="bankCard"><h2>🏦 這些刷卡是哪家銀行？</h2><ul id="bankList"></ul></div>
-    <div class="card hidden" id="dupCard"><h2>🔁 疑似重複</h2><p class="muted" style="margin:0 0 4px">金額相同、日期相近。是同一筆就只算一次（保留上面那筆），隨時可以還原。</p><ul id="dupList"></ul></div>
+    <div class="card hidden" id="dupCard"><h2>🔁 疑似重複</h2><p class="muted" style="margin:0 0 4px">金額相同、日期相近。比對下面兩筆，合併後隨時可以還原。</p><ul id="dupList"></ul></div>
     <div class="card hidden" id="mergedCard"><details><summary id="mergedSum">已合併的重複 ›</summary><ul id="mergedList"></ul></details></div>
     <div class="card hidden" id="runsCard"><h2>⚠️ 匯入需要注意</h2><ul id="importRuns"></ul></div>
     <div id="importBox" class="card"><details><summary>手動匯入電子發票 CSV ›</summary>
@@ -221,6 +222,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=24"></script>
-<script type="module" src="app.js?v=24"></script>
+<script src="config.js?v=25"></script>
+<script type="module" src="app.js?v=25"></script>
 </body></html>
