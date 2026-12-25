@@ -29,6 +29,7 @@ let dups = [
   { keep_id: 'K2', keep_date: today, keep_source: 'ocr', keep_title: '測試小吃', drop_id: 'D2', drop_date: today, drop_source: 'card', drop_title: 'TEST FOOD', amount: 90 },
 ];
 let items = [{ id: 'I1', name: '便當', amount: 200, category_id: null, needs_review: false }, { id: 'I2', name: '衛生紙', amount: 100, category_id: null, needs_review: true }];
+let projects = [{ id: 'P1', ledger_id: LEDGER, name: '舊專案', icon: '📁', closed: true }];
 const patches = [], inserts = [], rules = [], uploads = [], newCats = [], catPatches = [];
 let passed = 0, failed = 0, seq = 0;
 const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || got === undefined ? '' : '  實際：' + JSON.stringify(got))); };
@@ -57,6 +58,13 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p === '/rest/v1/statement_uploads') { if (m === 'POST') { uploads.push(JSON.parse(req.postData())); return json([]); } return json([...uploads.map((u, i) => ({ ...u, status: 'pending', error: null, created_at: '2026-12-02T08:18:00' })), { kind: 'card', status: 'done', error: null, created_at: '2026-12-01T08:00:00' }, { kind: 'card', status: 'failed', error: '本機辨識連續逾時 3 次', created_at: '2026-12-01T09:00:00' }]); }
     if (p === '/rest/v1/import_runs') return json([{ source: 'card', period: '2026-12', title: '台新銀行 信用卡帳單', inserted: 20, duplicates: 0, needs_review: 0, note: '對帳：20 筆｜✓ 與帳單合計相符', created_at: '2026-12-03T09:00:00' }, { source: 'card', period: '2026-12', title: '某銀行 信用卡帳單', inserted: 5, duplicates: 0, needs_review: 1, note: '對帳：5 筆｜⚠ 1 筆日期異常', created_at: '2026-12-03T08:00:00' }]);
     if (p === '/rest/v1/rpc/monthly_summary') return json(items.some(i => i.category_id) ? [{ category_id: CAT_SHOP, category: '購物', icon: '🛍️', kind: 'expense', total: 100, tx_count: 1 }] : []);
+    if (p === '/rest/v1/projects') {
+      if (m === 'POST') { const b = { id: 'P' + (projects.length + 1), closed: false, ...JSON.parse(req.postData()) }; projects.unshift(b); return json(b); }
+      if (m === 'PATCH') { const id = u.searchParams.get('id').slice(3), b = JSON.parse(req.postData()); projects = projects.map(x => x.id === id ? { ...x, ...b } : x); return json([]); }
+      return json(projects);
+    }
+    if (p === '/rest/v1/rpc/project_totals') return json([...new Set(tx.map(t => t.project_id).filter(Boolean))].map(id => { const r = tx.filter(t => t.project_id === id), ds = r.map(t => t.occurred_on).sort();
+      return { project_id: id, expense: r.filter(t => t.amount < 0).reduce((a, t) => a - t.amount, 0), income: r.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0), tx_count: r.length, first_on: ds[0], last_on: ds[ds.length - 1] }; }));
     if (p === '/rest/v1/rpc/dup_candidates') return json(dups);
     if (p === '/rest/v1/rpc/merge_duplicate' || p === '/rest/v1/rpc/unmerge_duplicate') { const b = JSON.parse(req.postData()); rpcs.push({ fn: p.split('/').pop(), ...b }); dups = dups.filter(d => d.drop_id !== b.p_drop); return json(null); }
     if (p === '/rest/v1/dup_dismissed') { const b = JSON.parse(req.postData()); dismissed.push(b); dups = dups.filter(d => d.drop_id !== b.drop_id); return json([]); }
@@ -84,6 +92,7 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
         if (m === 'HEAD') return route.fulfill({ status: 200, headers: { 'content-range': '0-0/' + rv.length, 'access-control-expose-headers': 'content-range', 'content-type': 'application/json' }, body: '' });
         return json(rv);
       }
+      if (u.searchParams.get('project_id')) return json(tx.filter(t => t.project_id === u.searchParams.get('project_id').slice(3)));
       const from = (u.searchParams.getAll('occurred_on').find(x => x.startsWith('gte.')) || 'gte.0000').slice(4);
       const to = (u.searchParams.getAll('occurred_on').find(x => x.startsWith('lt.')) || 'lt.9999').slice(3);
       return json(tx.filter(t => t.occurred_on >= from && t.occurred_on < to));
@@ -91,6 +100,7 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     if (p.startsWith('/rest/v1/')) return json([]);
     return json({});
   });
+  if (process.env.SUPABASE_JS) await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(process.env.SUPABASE_JS, 'utf8') }));   // 連不到 CDN 的沙盒：改用本機打包的 supabase-js
   const page = await ctx.newPage(); const errors = [];
   if (MOBILE) { const click = page.click.bind(page); page.click = (sel, o) => page.tap(sel, o).catch(() => click(sel, o)); }   // 手機：用觸控 tap
   if (process.env.DEBUG_UI) page.on('console', m => console.log('[console]', m.type(), m.text().slice(0, 200)));
@@ -251,6 +261,37 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     await page.click(`#legend li[data-cat="${CAT_SHOP}"]`);
     const row = await page.textContent('#catDetail li.tx[data-id="T4"]');
     check('分類明細只算該分類的品項金額（100），並標示整張 300', row.includes('部分品項（整張 300）') && row.includes('-100'), row);
+    // 7e. 專案：新增、一句話帶入、修改視窗、分析合計、結束
+    const shot = async n => { if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, n + '.png') }); };
+    await page.click('nav button[data-tab="tabHome"]');
+    check('專案選單預設「不分專案」，不列出已結束的', (await page.inputValue('#nlProj')) === '' && !(await page.textContent('#nlProj')).includes('舊專案'));
+    await page.selectOption('#nlProj', '+'); await page.waitForSelector('#tabBook:not(.hidden)');
+    await page.fill('#npName', '台東之旅'); await page.click('#npSave');
+    await page.waitForFunction(() => document.getElementById('projMgr').textContent.includes('台東之旅'));
+    const pid = projects[0].id;
+    check('新增專案送出名稱、帳本，並設為目前專案', projects[0].name === '台東之旅' && projects[0].ledger_id === LEDGER && (await page.inputValue('#nlProj')) === pid, projects);
+    await page.waitForTimeout(200); await shot('book');
+    await page.click('nav button[data-tab="tabHome"]'); const n0 = inserts.length;
+    await page.fill('#nlInput', '午餐 260 停車 40'); await page.waitForSelector('#nlPreview .pv'); await shot('home');
+    await page.click('#nlSave'); await page.waitForFunction(() => document.getElementById('recent').textContent.includes('台東之旅'));
+    check('一句話兩筆都帶入目前專案', inserts.length === n0 + 2 && inserts.slice(n0).every(x => x.project_id === pid), inserts.slice(n0));
+    await page.click('#recent li.tx[data-id="T4"] .t'); await page.waitForSelector('#editDlg[open]');
+    check('修改既有帳目：維持原本的「不分專案」，不會自動帶入目前專案', (await page.locator('#edProjs button.on').getAttribute('data-proj')) === '');
+    await page.click(`#edProjs button[data-proj="${pid}"]`); await page.locator('#edProjs').scrollIntoViewIfNeeded(); await shot('sheet'); await page.click('#edSave'); await closed();
+    check('修改送出 project_id', patches.filter(x => x.id === 'T4').pop().project_id === pid);
+    await page.click('nav button[data-tab="tabList"]'); await page.fill('#lq', '台東');
+    await page.waitForFunction(() => document.querySelectorAll('#txList li.tx').length === 3, null, { timeout: 5000 }).catch(() => {});
+    check('明細可用專案名稱搜尋（3 筆）', (await page.locator('#txList li.tx').count()) === 3); await page.fill('#lq', '');
+    await page.click('nav button[data-tab="tabChart"]'); await page.waitForFunction(() => document.getElementById('byProj').textContent.includes('600'), null, { timeout: 5000 }).catch(() => {});
+    check('分析頁專案合計 600、3 筆', (await page.textContent('#byProj')).includes('600') && (await page.textContent('#byProj')).includes('3 筆'), await page.textContent('#byProj'));
+    await page.click(`#byProj li[data-proj="${pid}"]`); await page.waitForSelector('#projDetail li.tx');
+    check('點專案展開 3 筆明細', (await page.locator('#projDetail li.tx').count()) === 3);
+    await page.locator('#byProj').scrollIntoViewIfNeeded(); await shot('chart');
+    await page.click('nav button[data-tab="tabBook"]'); await page.click(`#projMgr li[data-pid="${pid}"] [data-close]`);
+    await page.waitForFunction(() => document.querySelectorAll('#projMgr .tag').length === 2);
+    check('結束專案：選單移除、目前專案清空', projects[0].closed === true && (await page.inputValue('#nlProj')) === '' && !(await page.textContent('#nlProj')).includes('台東之旅'));
+    await page.click('nav button[data-tab="tabHome"]'); await page.click('#recent li.tx[data-id="T4"] .t'); await page.waitForSelector('#editDlg[open]');
+    check('已結束專案的舊帳目仍保留專案', (await page.locator('#edProjs button.on').getAttribute('data-proj')) === pid); await page.click('#edClose'); await closed();
     // 8. 版本一致、有新版時頂端提示
     const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);
