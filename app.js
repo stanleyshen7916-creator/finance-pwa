@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=26';
-import { parse as parseSentence } from './nl-parse.js?v=26';
+import { parseInvoiceCsv } from './invoice-import.js?v=27';
+import { parse as parseSentence } from './nl-parse.js?v=27';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -13,8 +13,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // 上傳紀錄的 holder 欄位固定送同一個值：信用卡明細的去重鍵用到它，改了會讓同一筆重複匯入。
 const UPLOAD_HOLDER = 'Stanley';
 const COLORS = ['#6366f1', '#f43f5e', '#f59e0b', '#10b981', '#06b6d4', '#a855f7', '#ec4899', '#84cc16', '#64748b', '#0ea5e9', '#f97316', '#14b8a6'];
-const TX_COLS = 'id,amount,occurred_on,note,merchant,source,category_id,needs_review,bank';
+const TX_COLS = 'id,amount,occurred_on,note,merchant,source,category_id,needs_review,bank,project_id';
 let me = null, current = null, parsed = null, cats = [], rules = [], nlItems = [];
+// 專案（024）：分類以外的標籤，例「台東之旅」。curProj＝首頁選的「目前專案」，新記的帳目自動帶入；存在這支手機，直到改掉或專案結束。
+let projects = [], curProj = null, edProj = null, openProj = null;
+const projOf = t => projects.find(p => p.id === t.project_id);
+const projName = p => `${p.icon || '📁'} ${p.name}`;
 let month = new Date(); month.setDate(1);
 let monthSum = [], monthTx = [], reviewTx = [], listFilter = 'all', monthSplits = [], bankGroups = [], dupPairs = [];
 // 常見發卡銀行（銀行辨識不出來時讓使用者點選；也可以自己輸入）
@@ -82,10 +86,13 @@ async function loadLedger() {
   if (current?.id === ls[0].id) { current.name = ls[0].name; $('dName').textContent = current.name; return; }
   current = ls[0];
   $('dName').textContent = current.name;
-  [cats, rules] = await Promise.all([
+  [cats, rules, projects] = await Promise.all([
     run(sb.from('categories').select('id,name,kind,icon,sort').eq('ledger_id', current.id).order('sort')),
     run(sb.from('keyword_rules').select('keyword,category_id').eq('ledger_id', current.id)),
+    run(sb.from('projects').select('id,name,icon,closed').eq('ledger_id', current.id).order('created_at', { ascending: false })),
   ]);
+  let saved = null; try { saved = localStorage.getItem('finProject'); } catch {}
+  setCurProj(saved);
   clearNl();
   $('importInfo').textContent = ''; $('csvFile').value = ''; $('btnImport').disabled = true; parsed = null;
   show('detail', true);
@@ -105,6 +112,16 @@ $('btnLogout').onclick = async () => { if (!confirm('確定登出？')) return; 
 // ===== 一句話記帳 =====
 const catOpts = (k, sel) => `<option value="">❔ 未分類</option>` + cats.filter(c => c.kind === k)
   .map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.icon || '')} ${esc(c.name)}</option>`).join('');
+function setCurProj(id) {
+  curProj = projects.some(p => p.id === id && !p.closed) ? id : null;
+  try { if (curProj) localStorage.setItem('finProject', curProj); else localStorage.removeItem('finProject'); } catch {}
+  $('nlProj').innerHTML = '<option value="">不分專案</option>' + projects.filter(p => !p.closed).map(p => `<option value="${p.id}"${p.id === curProj ? ' selected' : ''}>${esc(projName(p))}</option>`).join('') + '<option value="+">＋ 新增專案…</option>';
+  $('nlProjRow').classList.toggle('on', !!curProj);
+}
+$('nlProj').onchange = async () => {
+  if ($('nlProj').value !== '+') return setCurProj($('nlProj').value);
+  setCurProj(curProj); showTab('tabBook'); $('npName').focus();
+};
 function clearNl() { $('nlInput').value = ''; nlItems = []; drawNl(); }
 function drawNl() {
   $('nlPreview').innerHTML = nlItems.map((it, i) => `<div class="pv"><span class="tag" style="${it.kind === 'income' ? 'background:#d1fae5;color:#047857' : 'background:#ffe4e6;color:#be123c'}">${it.kind === 'income' ? '收入' : '支出'}</span>
@@ -123,7 +140,7 @@ $('nlSave').onclick = async () => {
   if (!nlItems.length) return; $('nlSave').disabled = true;
   try {
     await run(sb.from('transactions').insert(nlItems.map(it => ({ ledger_id: current.id, amount: it.kind === 'expense' ? -it.amount : it.amount,
-      occurred_on: it.date, category_id: it.categoryId, note: it.label }))));
+      occurred_on: it.date, category_id: it.categoryId, note: it.label, project_id: curProj }))));
     // 使用者改過分類的關鍵字：記住，下次直接用
     const learn = nlItems.filter(it => it.categoryId && it.categoryId !== it.guessed && it.keyword && it.keyword.length <= 20)
       .map(it => ({ ledger_id: current.id, keyword: it.keyword, category_id: it.categoryId, updated_at: new Date().toISOString() }));
@@ -162,7 +179,7 @@ async function loadMonth() {
   $('top5').innerHTML = txs.filter(t => t.amount < 0).sort((a, b) => a.amount - b.amount || b.occurred_on.localeCompare(a.occurred_on)).slice(0, 5)
     .map((t, i) => txRow(t, true, i + 1)).join('') || '<li class="empty">本月還沒有支出</li>';
   $('recent').innerHTML = txs.slice(0, 5).map(t => txRow(t, true)).join('') || '<li class="empty">還沒有帳目，上面輸入第一筆吧 ✨</li>';
-  drawCatMgr();
+  drawCatMgr(); drawProjMgr();
   await loadTodos();
   if (listFilter === 'review') await loadReview(); else renderList();
 }
@@ -246,7 +263,7 @@ function txRow(t, withDate = false, rank = 0, part = 0) {
   const c = catOf(t), title = t.merchant || t.note || c?.name || '未分類';
   const src = t.source === 'card' ? `💳 ${t.bank || '信用卡'}` : t.source === 'csv' ? '🧾 發票' : t.source === 'ocr' ? '🧾 發票（照片）' : '';
   const catName = c ? c.name : '未分類';
-  const sub = [withDate ? relDate(t.occurred_on) : '', partial ? `部分品項（整張 ${money(-t.amount)}）` : catName === title ? '' : catName, src].filter(Boolean).join('・');   // 說明就是分類名稱時不重複顯示
+  const sub = [withDate ? relDate(t.occurred_on) : '', partial ? `部分品項（整張 ${money(-t.amount)}）` : catName === title ? '' : catName, projOf(t) ? projName(projOf(t)) : '', src].filter(Boolean).join('・');   // 說明就是分類名稱時不重複顯示
   return `<li class="tx" data-id="${t.id}"><span class="ic">${esc(c?.icon || '❔')}</span><span class="t"><div class="tt">${rank ? ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'][rank - 1] + ' ' : ''}${esc(title)}${t.needs_review ? ' <span class="tag warn">待確認</span>' : ''}</div>
       <div class="muted">${esc(sub)}</div></span>
       <b class="${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '-' : '+'}${money(partial ? part : Math.abs(t.amount))}</b><span class="chev">›</span></li>`;
@@ -256,7 +273,7 @@ function renderList() {
   const q = $('lq').value.trim().toLowerCase(), isReview = listFilter === 'review';
   show('lNav', !isReview); show('lAllNote', isReview);
   const rows = (isReview ? reviewTx : monthTx).filter(FILTERS[listFilter])
-    .filter(t => !q || [t.note, t.merchant, catOf(t)?.name, t.bank].some(x => String(x || '').toLowerCase().includes(q)));
+    .filter(t => !q || [t.note, t.merchant, catOf(t)?.name, t.bank, projOf(t)?.name].some(x => String(x || '').toLowerCase().includes(q)));
   const exp = rows.filter(t => t.amount < 0).reduce((a, t) => a - t.amount, 0), inc = rows.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0);
   $('lSum').textContent = rows.length ? `${rows.length} 筆・支出 ${money(exp)}${inc ? '・收入 ' + money(inc) : ''}` : '';
   let html = '', day = '';
@@ -280,7 +297,7 @@ $('reviewBar').onclick = () => { showTab('tabList'); setFilter('review'); };
 $('btnAll').onclick = () => { showTab('tabList'); setFilter('all'); };
 // 點一筆 → 修改視窗（首頁、明細、分析頁的分類明細都可以）
 const onTx = e => { const li = e.target.closest('li.tx[data-id]'); if (li) openSheet(li.dataset.id); };
-$('txList').onclick = onTx; $('recent').onclick = onTx; $('top5').onclick = onTx; $('catDetail').addEventListener('click', onTx);
+$('txList').onclick = onTx; $('recent').onclick = onTx; $('top5').onclick = onTx; $('catDetail').addEventListener('click', onTx); $('projDetail').addEventListener('click', onTx);
 async function afterChange() { await loadMonth(); if (!$('tabChart').classList.contains('hidden')) await loadCharts(); }
 
 // ===== 分類管理（「我的」分頁）：改分類的名稱和圖示 =====
@@ -309,6 +326,41 @@ $('catMgr').onclick = async e => {
     loadMonth().catch(() => {});   // 首頁／明細／統計的分類名稱同步更新
   } catch (err) { e.target.closest('[data-save]').disabled = false; }
 };
+// ===== 專案管理（「我的」分頁）：新增、改名、結束／恢復 =====
+let projEditing = null;
+async function addProject(name, icon) {
+  const same = projects.find(p => p.name === name);
+  if (same) { toast(same.closed ? '這個專案已結束，請到「我的」恢復' : '已有這個專案'); return same.closed ? null : same; }
+  const row = await run(sb.from('projects').insert({ ledger_id: current.id, name, icon: icon || '📁' }).select('id,name,icon,closed').single());
+  projects.unshift(row); toast(`已新增專案「${name}」`); return row;
+}
+function drawProjMgr() {
+  $('projMgr').innerHTML = projects.map(p => p.id === projEditing
+    ? `<li class="row" data-pid="${p.id}" style="flex-wrap:nowrap"><input data-f="icon" maxlength="2" value="${esc(p.icon || '')}" aria-label="圖示" style="width:52px;flex:none;text-align:center"><input data-f="name" maxlength="20" value="${esc(p.name)}" aria-label="專案名稱"><button type="button" data-save>儲存</button></li>`
+    : `<li class="row" data-pid="${p.id}" style="flex-wrap:nowrap"><span style="flex:1;min-width:0;overflow-wrap:anywhere"${p.closed ? ' class="muted"' : ''}>${esc(projName(p))}${p.closed ? ' <span class="tag">已結束</span>' : ''}</span><button class="link" type="button" data-edit>改名</button><button class="link" type="button" data-close>${p.closed ? '恢復' : '結束'}</button></li>`).join('');
+}
+$('npSave').onclick = async () => {
+  const name = $('npName').value.trim(); if (!name) { $('npName').focus(); return toast('請輸入專案名稱'); }
+  $('npSave').disabled = true;
+  try { const p = await addProject(name, $('npIcon').value.trim()); if (p) { $('npName').value = ''; setCurProj(p.id); drawProjMgr(); } } finally { $('npSave').disabled = false; }
+};
+$('projMgr').onclick = async e => {
+  const li = e.target.closest('li[data-pid]'), p = li && projects.find(x => x.id === li.dataset.pid); if (!p) return;
+  if (e.target.closest('[data-edit]')) { projEditing = p.id; return drawProjMgr(); }
+  let patch = null;
+  if (e.target.closest('[data-close]')) patch = { closed: !p.closed };
+  if (e.target.closest('[data-save]')) {
+    const name = li.querySelector('[data-f="name"]').value.trim(), icon = li.querySelector('[data-f="icon"]').value.trim() || '📁';
+    if (!name) return toast('請輸入專案名稱');
+    if (projects.some(x => x !== p && x.name === name)) return toast('已有同名的專案');
+    patch = { name, icon };
+  }
+  if (!patch) return;
+  await run(sb.from('projects').update(patch).eq('id', p.id));
+  Object.assign(p, patch); projEditing = null; setCurProj(curProj); drawProjMgr(); renderList();
+  toast('closed' in patch ? (p.closed ? `「${p.name}」已結束，帳目都保留` : `「${p.name}」已恢復`) : '已更新專案');
+  loadMonth().catch(() => {});
+};
 // ===== 記一筆／修改帳目（同一個底部視窗）=====
 // 修改存檔後「待確認」自動解除；信用卡／發票帳目改了分類，會把商店名稱記成關鍵字規則，之後匯入同一家店直接用這個分類。
 let editing = null, edKind = 'expense', edCat = null;
@@ -317,6 +369,20 @@ function drawCats() {
     + `<button type="button" data-cat="" class="${edCat ? '' : 'on'}"><span>❔</span>未分類</button>`
     + `<button type="button" data-add="1"><span>＋</span>新增分類</button>`;
 }
+function drawProjs() {   // 已結束的專案只有在這筆原本就屬於它時才列出
+  $('edProjs').innerHTML = `<button type="button" data-proj="" class="${edProj ? '' : 'on'}">不分專案</button>`
+    + projects.filter(p => !p.closed || p.id === edProj || p.id === editing?.project_id).map(p => `<button type="button" data-proj="${p.id}" class="${p.id === edProj ? 'on' : ''}">${esc(projName(p))}</button>`).join('')
+    + '<button type="button" data-addproj>＋ 新增專案</button>';
+}
+$('edProjs').onclick = e => {
+  if (e.target.closest('[data-addproj]')) { show('newProj', true); $('epName').focus(); return; }
+  const b = e.target.closest('button[data-proj]'); if (b) { edProj = b.dataset.proj || null; drawProjs(); }
+};
+$('epSave').onclick = async () => {
+  const name = $('epName').value.trim(); if (!name) { $('epName').focus(); return toast('請輸入專案名稱'); }
+  $('epSave').disabled = true;
+  try { const p = await addProject(name, $('epIcon').value.trim()); if (p) { edProj = p.id; $('epName').value = ''; show('newProj', false); drawProjs(); setCurProj(curProj); drawProjMgr(); } } finally { $('epSave').disabled = false; }
+};
 function setEdKind(k) {
   edKind = k; if (edCat && cats.find(c => c.id === edCat)?.kind !== k) edCat = null;
   $('edExp').classList.toggle('on', k === 'expense'); $('edInc').classList.toggle('on', k === 'income'); drawCats();
@@ -328,6 +394,7 @@ function setEdDate(s) {
 function openSheet(id) {
   const t = id ? txIndex.get(id) : null; if (id && !t) return;
   editing = t; edCat = t ? t.category_id : null;
+  edProj = t ? t.project_id || null : curProj; show('newProj', false); drawProjs();
   $('edTitle').textContent = t ? '✏️ 修改帳目' : '＋ 記一筆';
   $('edAmt').value = t ? Math.abs(t.amount) : '';
   setEdDate(t ? t.occurred_on : ymd(new Date()));
@@ -411,7 +478,7 @@ $('edSave').onclick = async () => {
   $('edSave').disabled = true;
   try {
     if (t) {
-      const patch = { amount, occurred_on: date, category_id: edCat, needs_review: false };
+      const patch = { amount, occurred_on: date, category_id: edCat, needs_review: false, project_id: edProj };
       if (t.merchant) patch.merchant = text || t.merchant; else patch.note = text || null;
       await run(sb.from('transactions').update(patch).eq('id', t.id));
       await saveItems(t);
@@ -422,7 +489,7 @@ $('edSave').onclick = async () => {
         rules = rules.filter(r => r.keyword !== kw).concat([{ keyword: kw, category_id: edCat }]);
       }
     } else {
-      await run(sb.from('transactions').insert({ ledger_id: current.id, amount, occurred_on: date, category_id: edCat, note: text || null }));
+      await run(sb.from('transactions').insert({ ledger_id: current.id, amount, occurred_on: date, category_id: edCat, note: text || null, project_id: edProj }));
     }
     $('editDlg').close();
     const d = new Date(date + 'T00:00:00'), moved = d.getFullYear() !== month.getFullYear() || d.getMonth() !== month.getMonth();
@@ -455,6 +522,7 @@ async function loadCharts() {
   const hs = {}; monthTx.filter(t => (t.source === 'card' || t.bank) && t.amount < 0).forEach(t => hs[t.bank || '未標示銀行'] = (hs[t.bank || '未標示銀行'] || 0) - t.amount);
   $('byBank').innerHTML = Object.keys(hs).length ? Object.entries(hs).map(([h, v]) => `<li class="row"><span style="flex:1">💳 ${esc(h)}</span><b class="neg">${money(v)}</b></li>`).join('')
     : '<li class="muted">本月還沒有信用卡帳單匯入</li>';
+  await loadProjTotals();
   const tr = await run(sb.rpc('monthly_trend', { p_ledger: current.id, p_months: 6 }));
   const max = Math.max(1, ...tr.map(t => Math.max(Number(t.expense), Number(t.income))));
   const W = 320, H = 150, bw = 16, gap = W / tr.length;
@@ -464,6 +532,22 @@ async function loadCharts() {
       <rect x="${x + 1}" y="${H - hi}" width="${bw}" height="${hi}" rx="4" fill="#10b981"><title>${m} 月收入 ${money(t.income)}</title></rect>
       <text x="${x}" y="${H + 17}" text-anchor="middle" font-size="12" fill="#64748b">${m}月</text>`; }).join('') + '</svg>';
 }
+// 專案花費：跨月份合計，不受上方月份影響；點專案展開每一筆
+async function loadProjTotals() {
+  const tot = projects.length ? await run(sb.rpc('project_totals', { p_ledger: current.id })) : [];
+  const of = p => (tot || []).find(r => r.project_id === p.id);
+  if (openProj && !of(projects.find(p => p.id === openProj) || {})) openProj = null;
+  $('byProj').innerHTML = projects.map(p => { const r = of(p); if (!r && p.closed) return '';
+    const sub = r ? [r.first_on === r.last_on ? md(r.first_on) : `${md(r.first_on)}～${md(r.last_on)}`, `${r.tx_count} 筆`, Number(r.income) ? `收入／退款 ${money(r.income)}` : ''].filter(Boolean).join('・') : '還沒有帳目';
+    return `<li class="row" data-proj="${p.id}" style="flex-wrap:nowrap;cursor:pointer"><span style="flex:1;min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(projName(p))}${p.closed ? ' <span class="tag">已結束</span>' : ''}</div><div class="muted">${sub}</div></span><b class="neg">${money(r?.expense || 0)}</b><span class="muted">${p.id === openProj ? '▾' : '›'}</span></li>`; }).join('')
+    || '<li class="muted">還沒有專案。到「我的」或記一筆時新增，例：台東之旅</li>';
+  const box = $('projDetail'); show('projDetail', !!openProj); if (!openProj) { box.innerHTML = ''; return; }
+  const want = openProj, rows = await run(sb.from('transactions').select(TX_COLS).eq('ledger_id', current.id).eq('project_id', want).is('dup_of', null).order('occurred_on', { ascending: false }).limit(1000));
+  if (openProj !== want) return;
+  rows.forEach(t => txIndex.set(t.id, t));
+  box.innerHTML = `<div class="muted" style="padding:8px 0;font-weight:600">${esc(projName(projects.find(p => p.id === want)))} 明細</div><ul>${rows.map(t => txRow(t, true)).join('')}</ul>`;
+}
+$('byProj').onclick = e => { const li = e.target.closest('li[data-proj]'); if (!li) return; openProj = openProj === li.dataset.proj ? null : li.dataset.proj; loadProjTotals(); };
 // 分析頁：點分類（圖例或圓餅）展開本月該分類的每一筆；再點一次收合。點其中一筆可修改
 let openCat = null, chartExp = [];
 function renderCatDetail(exp = chartExp) {
@@ -564,7 +648,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v26'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v27'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {

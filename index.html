@@ -59,6 +59,9 @@ li{list-style:none;padding:10px 0;border-bottom:1px solid var(--line)}li:last-ch
 .seg{display:flex;background:#f1f5f9;border-radius:12px;padding:4px}.seg button{flex:1;background:none;color:var(--mute);padding:9px}.seg button.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,.08)}
 .seg button.on.e{color:var(--exp)}.seg button.on.i{color:var(--inc)}
 details summary{cursor:pointer;color:var(--pri);font-weight:600;list-style:none}details summary::-webkit-details-marker{display:none}
+/* 專案 */
+.projrow{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--mute);font-size:14px;font-weight:600}.projrow span{flex:none}.projrow select{flex:1;padding:9px 12px;color:var(--ink)}
+.projrow.on select{border-color:var(--pri);background:#eef2ff;color:var(--pri);font-weight:700}
 /* 帳目列 */
 .tx{display:flex;align-items:center;gap:10px;cursor:pointer;border-radius:12px}.tx:active{background:#f8fafc}
 .tx .ic{width:42px;height:42px;border-radius:12px;background:#eef2ff;display:grid;place-items:center;font-size:21px;flex:none}
@@ -131,6 +134,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
       <h2>✍️ 記一筆</h2>
       <input id="nlInput" placeholder="例：午餐 120 停車 40" enterkeyhint="done" autocomplete="off">
       <div class="chips" id="nlChips"><button>早餐 </button><button>午餐 </button><button>買菜 </button><button>兒子餐費 </button><button>加油 </button></div>
+      <label id="nlProjRow" class="projrow"><span>📁 專案</span><select id="nlProj" aria-label="目前專案"></select></label>
       <div id="nlPreview"></div>
       <button id="nlSave" class="hidden" style="width:100%;margin-top:10px">儲存</button>
       <p class="muted" style="margin:8px 0 0">一句可以記多筆；分類猜錯就點選改，下次會記住。</p>
@@ -144,7 +148,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
     <div class="card">
       <div class="mnav" id="lNav"><button id="lPrev" aria-label="上個月">‹</button><strong id="lLabel"></strong><button id="lNext" aria-label="下個月">›</button></div>
       <p class="muted hidden" id="lAllNote" style="text-align:center;margin:0">所有月份的待確認帳目</p>
-      <input id="lq" type="search" placeholder="🔍 搜尋說明、商店、分類" autocomplete="off">
+      <input id="lq" type="search" placeholder="🔍 搜尋說明、商店、分類、專案" autocomplete="off">
       <div class="chips filt" id="lFilt"><button data-f="all" class="on">全部</button><button data-f="expense">支出</button><button data-f="income">收入</button><button data-f="review">待確認</button><button data-f="card">信用卡</button><button data-f="csv">發票</button></div>
       <p class="muted" id="lSum"></p>
       <ul id="txList"></ul>
@@ -159,6 +163,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
       <div class="donut-wrap"><div id="donut"></div><ul class="legend" id="legend"></ul></div>
       <p class="muted" style="margin:6px 0 0">點分類可看本月每一筆</p><div id="catDetail" class="hidden"></div></div>
     <div class="card"><h2>🏆 消費排行（單筆前 5 大）</h2><ul id="top5"></ul><p class="muted" style="margin:6px 0 0;text-align:center">依上方月份，點一筆可修改</p></div>
+    <div class="card"><h2>📁 專案花費</h2><p class="muted" style="margin:0">所有月份合計，點專案看每一筆</p><ul id="byProj"></ul><div id="projDetail" class="hidden"></div></div>
     <div class="card"><h2>📊 近 6 個月</h2><div id="trend"></div>
       <div class="row muted" style="justify-content:center;gap:16px"><span><i class="dot" style="display:inline-block;background:var(--exp)"></i> 支出</span><span><i class="dot" style="display:inline-block;background:var(--inc)"></i> 收入</span></div></div>
     <div class="card"><h2>💳 信用卡（依銀行）</h2><ul id="byBank"></ul></div>
@@ -186,6 +191,9 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <!-- 我的 -->
   <div class="tab hidden" id="tabBook">
     <div class="card"><h2>🏷️ 分類管理</h2><p class="muted" style="margin:0 0 6px">點「改名」可以修改分類的名稱和圖示，原本記的帳目會跟著更新。</p><ul id="catMgr"></ul></div>
+    <div class="card"><h2>📁 專案管理</h2><p class="muted" style="margin:0 0 8px">旅行、裝潢這類跨分類的花費。結束後不再出現在選單，帳目都保留。</p>
+      <div class="row" style="flex-wrap:nowrap"><input id="npIcon" maxlength="2" value="🧳" aria-label="專案圖示" style="width:56px;flex:none;text-align:center"><input id="npName" maxlength="20" placeholder="例：台東之旅" aria-label="專案名稱"><button id="npSave" type="button">新增</button></div>
+      <ul id="projMgr"></ul></div>
     <div class="card"><h2>👤 我的帳本</h2>
       <ul>
         <li class="row"><span style="flex:1">帳本</span><strong id="dName"></strong></li>
@@ -208,6 +216,8 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <div class="amtbox"><span>NT$</span><input id="edAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="金額"></div>
   <label>分類</label><div id="edCats"></div>
   <div id="newCat" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="ncIcon" maxlength="2" value="🏷️" aria-label="圖示" style="width:56px;flex:none;text-align:center"><input id="ncName" maxlength="10" placeholder="新分類名稱（例：學費）" aria-label="新分類名稱"><button id="ncSave" type="button">新增</button></div>
+  <label>專案</label><div class="chips" id="edProjs" style="margin-top:0"></div>
+  <div id="newProj" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="epIcon" maxlength="2" value="🧳" aria-label="專案圖示" style="width:56px;flex:none;text-align:center"><input id="epName" maxlength="20" placeholder="例：台東之旅" aria-label="新專案名稱"><button id="epSave" type="button">新增</button></div>
   <div id="edItemBox" class="hidden"><label>品項分類（和整張不同的才需要改）</label><ul id="edItems"></ul></div>
   <label for="edDate">日期</label>
   <div class="daterow"><div class="chips" id="edDates"><button type="button" data-d="0">今天</button><button type="button" data-d="-1">昨天</button></div><input id="edDate" type="date"></div>
@@ -223,6 +233,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=26"></script>
-<script type="module" src="app.js?v=26"></script>
+<script src="config.js?v=27"></script>
+<script type="module" src="app.js?v=27"></script>
 </body></html>
