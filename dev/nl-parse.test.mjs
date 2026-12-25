@@ -1,5 +1,5 @@
-// 一句話記帳解析器測試：node dev/nl-parse.test.mjs，應為 20 pass / 0 fail
-import { parse } from '../nl-parse.js';
+// 一句話記帳解析器測試：node dev/nl-parse.test.mjs，應為 55 pass / 0 fail
+import { parse, calc } from '../nl-parse.js';
 const names=[['餐飲','expense'],['交通','expense'],['居家','expense'],['老婆零用錢','expense'],['兒子餐費','expense'],['兒子零用錢','expense'],['其他支出','expense'],['薪資','income'],['其他收入','income']];
 const cats=names.map(([n,k],i)=>({id:'c'+i,name:n,kind:k})); const nm=id=>cats.find(c=>c.id===id)?.name??'未分類';
 const today=new Date(2026,11,1);
@@ -23,10 +23,21 @@ const cases=[
  ['iPhone15 手機殼 390', [['expense',390,'2026-12-01','未分類']]],
  ['全家2號店 飲料 45', [['expense',45,'2026-12-01','餐飲']]],
  ['11/15 E2E午餐 120', [['expense',120,'2026-11-15','餐飲']]],
+
+ // v28 計算機
+ ['便當 85*2', [['expense',170,'2026-12-01','餐飲']]], ['便當85×2 停車 30', [['expense',170,'2026-12-01','餐飲'],['expense',30,'2026-12-01','交通']]],
+ ['85*2 便當', [['expense',170,'2026-12-01','餐飲']]], ['便當 85*2=170', [['expense',170,'2026-12-01','餐飲']]], ['便當 85 x 2 = 170元 停車 30', [['expense',170,'2026-12-01','餐飲'],['expense',30,'2026-12-01','交通']]],
+ ['晚餐 340/4', [['expense',85,'2026-12-01','餐飲']]], ['晚餐 312/4', [['expense',78,'2026-12-01','餐飲']]], ['晚餐 1,200÷4', [['expense',300,'2026-12-01','餐飲']]],
+ ['晚餐 (100+50)*2', [['expense',300,'2026-12-01','餐飲']]], ['晚餐 100+50+30', [['expense',180,'2026-12-01','餐飲']]], ['晚餐 500-50', [['expense',450,'2026-12-01','餐飲']]],
+ ['11/28 晚餐 85*2', [['expense',170,'2026-11-28','餐飲']]], ['11/28晚餐 120*12/4', [['expense',360,'2026-11-28','餐飲']]], ['晚餐 85*2 11/28', [['expense',170,'2026-11-28','餐飲']]],
+ ['7-11 咖啡 65*2', [['expense',130,'2026-12-01','餐飲']]], ['iPhone15 手機殼 390*2', [['expense',780,'2026-12-01','未分類']]], ['7-11 咖啡65+停車 40', [['expense',65,'2026-12-01','餐飲'],['expense',40,'2026-12-01','交通']]],
+ ['買菜 90+停車 30', [['expense',90,'2026-12-01','餐飲'],['expense',30,'2026-12-01','交通']]], ['晚餐（兩人 85*2）', [['expense',170,'2026-12-01','餐飲']]], ['晚餐 100-200', []],
 ];
 let ok=0,bad=0;
 for (const [t,exp] of cases){const got=parse(t,{cats,today}).map(i=>[i.kind,i.amount,i.date,nm(i.categoryId)]);
  const pass=JSON.stringify(got)===JSON.stringify(exp); pass?ok++:bad++; if(!pass)console.log('FAIL',t,JSON.stringify(got));}
 // 規則優先
 const r=parse('買菜 90',{cats,today,rules:[{keyword:'買菜',category_id:'c2'}]}); (nm(r[0].categoryId)==='居家')?ok++:(bad++,console.log('FAIL rule'));
+for (const [s,v] of [['85*2',170],['85×2=',170],['100+50*2',200],['(100+50)*2',300],['1000*85%',850],['70*1.15',80.5],['１２０＋３０',150],['1,200/4',300],['135',135],['-5+10',5],['85*',null],['(85+2',null],['5/0',null],['alert(1)',null],['',null]])
+  calc(s)===v?ok++:(bad++,console.log('FAIL calc',s,calc(s)));
 console.log(ok+' pass / '+bad+' fail');

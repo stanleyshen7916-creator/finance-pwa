@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=27';
-import { parse as parseSentence } from './nl-parse.js?v=27';
+import { parseInvoiceCsv } from './invoice-import.js?v=28';
+import { parse as parseSentence, calc, hasOp } from './nl-parse.js?v=28';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -125,7 +125,7 @@ $('nlProj').onchange = async () => {
 function clearNl() { $('nlInput').value = ''; nlItems = []; drawNl(); }
 function drawNl() {
   $('nlPreview').innerHTML = nlItems.map((it, i) => `<div class="pv"><span class="tag" style="${it.kind === 'income' ? 'background:#d1fae5;color:#047857' : 'background:#ffe4e6;color:#be123c'}">${it.kind === 'income' ? '收入' : '支出'}</span>
-    <div class="lb"><div>${esc(it.label)}</div><div class="muted">${relDate(it.date)}</div></div>
+    <div class="lb"><div>${esc(it.label)}</div><div class="muted">${relDate(it.date)}${it.calc ? `・${esc(it.calc)}` : ''}</div></div>
     <select data-i="${i}" aria-label="分類">${catOpts(it.kind, it.categoryId)}</select><span class="amt ${it.kind === 'income' ? 'pos' : 'neg'}">${money(it.amount)}</span></div>`).join('');
   show('nlSave', nlItems.length > 0); $('nlSave').textContent = nlItems.length > 1 ? `儲存 ${nlItems.length} 筆` : '儲存';
 }
@@ -396,7 +396,7 @@ function openSheet(id) {
   editing = t; edCat = t ? t.category_id : null;
   edProj = t ? t.project_id || null : curProj; show('newProj', false); drawProjs();
   $('edTitle').textContent = t ? '✏️ 修改帳目' : '＋ 記一筆';
-  $('edAmt').value = t ? Math.abs(t.amount) : '';
+  $('edAmt').value = t ? Math.abs(t.amount) : ''; drawCalc();
   setEdDate(t ? t.occurred_on : ymd(new Date()));
   $('edText').value = t ? (t.merchant || t.note || '') : '';
   $('edText').placeholder = t?.merchant ? '商店名稱' : '例：午餐、加油（可不填）';
@@ -462,7 +462,22 @@ $('edDate').onchange = () => setEdDate($('edDate').value);
 $('edExp').onclick = () => setEdKind('expense'); $('edInc').onclick = () => setEdKind('income');
 $('edClose').onclick = () => $('editDlg').close();
 $('editDlg').addEventListener('click', e => { if (e.target === $('editDlg')) $('editDlg').close(); });   // 點旁邊陰影關閉
-$('edAmt').onkeydown = e => { if (e.key === 'Enter') $('edSave').click(); };
+$('edAmt').onkeydown = e => { if (e.key === 'Enter') $('edSave').click(); else if (e.key === '=') { e.preventDefault(); applyCalc(); } };
+// 金額欄計算機：打 85*2 即時顯示結果；手機數字鍵盤沒有運算符號，所以下方有一排按鍵。儲存時存結果，算式不保存
+const amtValue = () => { const v = calc($('edAmt').value); return v === null ? null : Math.round(v); };
+function drawCalc() {
+  const s = $('edAmt').value, v = s.trim() && hasOp(s) ? amtValue() : undefined;
+  $('edCalc').textContent = v === undefined ? '' : v === null ? '算式還沒完成' : `＝ ${money(v)}`; show('edCalc', v !== undefined);
+}
+function applyCalc() { const v = amtValue(); if (v !== null) $('edAmt').value = v; drawCalc(); return v; }
+$('edAmt').oninput = drawCalc;
+$('edOps').onpointerdown = e => e.preventDefault();   // 不讓金額欄失焦，手機鍵盤才不會收起來
+$('edOps').onclick = e => {
+  const b = e.target.closest('button[data-op]'); if (!b) return; const el = $('edAmt'), op = b.dataset.op;
+  if (op === '=') { applyCalc(); el.focus(); return; }
+  const a = el.selectionStart ?? el.value.length, z = el.selectionEnd ?? a;
+  el.value = el.value.slice(0, a) + op + el.value.slice(z); el.focus(); el.setSelectionRange(a + op.length, a + op.length); drawCalc();
+};
 $('btnManual').onclick = () => openSheet(null); $('fab').onclick = () => openSheet(null);
 $('edDel').onclick = async () => {
   if (!editing || !confirm('刪除這筆帳？刪除後無法復原。')) return;
@@ -471,7 +486,8 @@ $('edDel').onclick = async () => {
 };
 $('edSave').onclick = async () => {
   const t = editing;
-  const amt = Math.round(Number($('edAmt').value)), date = $('edDate').value, text = $('edText').value.trim();
+  const amt = amtValue(), date = $('edDate').value, text = $('edText').value.trim();
+  if (amt === null && $('edAmt').value.trim()) { $('edAmt').focus(); return toast('金額的算式不完整，請檢查'); }
   if (!amt || amt <= 0) { $('edAmt').focus(); return toast('請輸入大於 0 的金額'); }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('請選擇日期');
   const amount = edKind === 'expense' ? -amt : amt;
@@ -648,7 +664,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v27'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v28'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {

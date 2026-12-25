@@ -36,6 +36,46 @@ function cnNumber(s) {
 const toArabic = t => t.replace(/[零〇一二兩三四五六七八九十百千萬]+(?=\s*(元|塊|块|$|[^一-鿿]|[，,、；;]))/g,
   m => /[十百千萬]/.test(m) || m.length === 1 ? String(cnNumber(m)) : m);
 
+// ===== 計算機（v28）：四則運算、括號、%，先乘除後加減。不用 eval。算不出來回傳 null；結果四捨五入到整數由呼叫端處理 =====
+const normCalc = s => String(s).replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[＊×✕xX]/g, '*').replace(/[÷／]/g, '/').replace(/＋/g, '+').replace(/[－−–]/g, '-')
+  .replace(/（/g, '(').replace(/）/g, ')').replace(/％/g, '%').replace(/[,，](?=\d{3}(?!\d))/g, '').replace(/[=＝]\s*$/, '').replace(/\s+/g, '');
+export const hasOp = s => /[+\-*/%()]/.test(normCalc(s));
+export function calc(text) {
+  const s = normCalc(text); let i = 0;
+  const num = () => {
+    if (s[i] === '-') { i++; return -num(); }
+    let v;
+    if (s[i] === '(') { i++; v = add(); if (s[i++] !== ')') return NaN; }
+    else { const m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i)); if (!m) return NaN; i += m[0].length; v = Number(m[0]); }
+    while (s[i] === '%') { i++; v /= 100; }
+    return v;
+  };
+  const mul = () => { let v = num(); while (s[i] === '*' || s[i] === '/') { const op = s[i++], r = num(); v = op === '*' ? v * r : v / r; } return v; };
+  const add = () => { let v = mul(); while (s[i] === '+' || s[i] === '-') { const op = s[i++], r = mul(); v = op === '+' ? v + r : v - r; } return v; };
+  if (!s) return null;
+  const v = add();
+  return i === s.length && Number.isFinite(v) && Math.abs(v) < 1e12 ? Number(v.toPrecision(12)) : null;
+}
+// 句子裡的算式（例「便當 85*2」）換成結果。電話、日期、「7-11」「5-10樓」這類不是算式，原樣留著。
+const EXPR = /[(（]*\d+(?:\.\d+)?[%％]?(?:\s*[)）]*\s*[+\-*/＋－−＊×✕xX÷／]\s*[(（]*\d+(?:\.\d+)?[%％]?)+[)）]*/g;
+function takeCalc(t) {
+  const found = []; let out = '', last = 0, m; EXPR.lastIndex = 0;
+  while ((m = EXPR.exec(t))) {
+    let src = m[0]; const count = (s, re) => (s.match(re) || []).length;
+    while (/[)）]$/.test(src) && count(src, /[)）]/g) > count(src, /[(（]/g)) src = src.slice(0, -1);   // 句子本身的括號
+    let head = 0; while (/^[(（]/.test(src.slice(head)) && count(src.slice(head), /[(（]/g) > count(src, /[)）]/g)) head++;
+    src = src.slice(head);
+    const s = m.index + head, prev = t[s - 1] || '', next = t[s + src.length] || '', n = normCalc(src);
+    if (/[A-Za-z0-9\-.]/.test(prev) || /[A-Za-z\-號店樓館路段巷弄]/.test(next)) continue;
+    if (/^\d+(-\d+)+$/.test(n) && (n.split('-').length > 2 || n[0] === '0' || Number(n.split('-')[0]) < 100)) continue;   // 7-11、電話、2026-12-25
+    const v = calc(src); if (v === null) continue;
+    const eq = /^\s*[=＝]\s*(?:\d[\d,]*(?:\.\d+)?)?/.exec(t.slice(s + src.length));   // 「85*2=170」：等號後的答案不要再當一筆
+    out += t.slice(last, s); if (v > 0) { found.push({ s: out.length, text: src.replace(/\s+/g, '') }); out += v; }
+    last = s + src.length + (eq ? eq[0].length : 0); EXPR.lastIndex = last;
+  }
+  return [out + t.slice(last), found];
+}
+
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
@@ -44,8 +84,9 @@ function takeDate(t, today) {
   for (const [w, off] of Object.entries(rel)) {
     if (t.includes(w)) { const d = new Date(today); d.setDate(d.getDate() + off); return [t.replace(w, ' '), ymd(d)]; }
   }
-  const m = t.match(/(\d{1,2})\s*(?:\/|月)\s*(\d{1,2})\s*(?:日|號)?/);
-  if (m) {
+  // 前後還有數字或運算符號的「/」是除法（例「340/4」「120*12/4」），不是日期
+  const m = t.match(/(?:^|[^\d.*×✕xX÷+\-/(（＊＋－])((\d{1,2})\s*(?:\/|月)\s*(\d{1,2})(?!\d|\s*[*×✕xX÷+/＊＋]|\.\d)\s*(?:日|號)?)/);
+  if (m) { m.splice(0, 2, m[1]);
     const mo = +m[1], da = +m[2];
     if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
       let y = today.getFullYear(); if (new Date(y, mo - 1, da) > today) y -= 1;   // 未來日期視為去年
@@ -74,6 +115,7 @@ function guessCategory(label, kind, cats, rules) {
 export function parse(text, { cats = [], rules = [], today = new Date() } = {}) {
   let [t, date] = takeDate(toArabic(String(text || '')), today);
   t = t.replace(/[,，](?=\d{3}\b)/g, '');   // 1,200 → 1200
+  let exprs; [t, exprs] = takeCalc(t);
   // 金額＝獨立的數字：前面不是英數字、連字號或小數點，後面不是英文字母或連字號。
   // 這樣「7-11」「E2E」「iPhone15」裡的數字留在品名裡，不會被拆成另一筆（12/1 desktop 修正）。
   // 不用 regex lookbehind：舊版 iOS Safari 不支援，會讓整個 App 載入失敗。
@@ -104,7 +146,7 @@ export function parse(text, { cats = [], rules = [], today = new Date() } = {}) 
     const amount = Math.round(Number(v));
     if (!amount || amount <= 0) continue;
     const kind = INCOME.test(label) ? 'income' : 'expense';
-    items.push({ kind, amount, date, label: label || '未命名', categoryId: guessCategory(label, kind, cats, rules), keyword: label });
+    items.push({ kind, amount, date, label: label || '未命名', categoryId: guessCategory(label, kind, cats, rules), keyword: label, ...(exprs.find(q => q.s === s) ? { calc: exprs.find(q => q.s === s).text } : {}) });
   }
   return items;
 }

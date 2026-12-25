@@ -98,6 +98,8 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
 .amtbox{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:14px;padding:4px 14px;background:#f8fafc;margin-top:10px}
 .amtbox:focus-within{border-color:var(--pri);background:#fff}.amtbox span{font-weight:700;color:var(--mute)}
 #edAmt{border:0;background:none;font-size:30px;font-weight:800;padding:4px 0;width:100%}#edAmt:focus{background:none}
+#edCalc{flex:none;color:var(--pri);font-size:16px;white-space:nowrap}
+#edOps{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:8px}#edOps button{background:#eef2ff;color:var(--pri);padding:0;min-height:40px;font-size:18px;font-weight:700}
 #edCats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #edCats button{background:#f8fafc;color:var(--ink);border:1.5px solid var(--line);padding:8px 2px;font-size:13px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.2;min-height:56px}
 #edCats button span{font-size:22px}#edCats button.on{border-color:var(--pri);background:#eef2ff;color:var(--pri);font-weight:700}
@@ -132,7 +134,7 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
     <button id="todoBar" class="hidden" type="button">🔧 <span id="todoText"></span>›</button>
     <div id="entryBox" class="card">
       <h2>✍️ 記一筆</h2>
-      <input id="nlInput" placeholder="例：午餐 120 停車 40" enterkeyhint="done" autocomplete="off">
+      <input id="nlInput" placeholder="例：午餐 85*2 停車 40" enterkeyhint="done" autocomplete="off">
       <div class="chips" id="nlChips"><button>早餐 </button><button>午餐 </button><button>買菜 </button><button>兒子餐費 </button><button>加油 </button></div>
       <label id="nlProjRow" class="projrow"><span>📁 專案</span><select id="nlProj" aria-label="目前專案"></select></label>
       <div id="nlPreview"></div>
@@ -213,7 +215,8 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <div class="grip"></div>
   <h2><span id="edTitle">＋ 記一筆</span><button class="link" id="edClose" type="button" aria-label="關閉">✕</button></h2>
   <div class="seg"><button id="edExp" type="button" class="on e">支出</button><button id="edInc" type="button" class="i">收入</button></div>
-  <div class="amtbox"><span>NT$</span><input id="edAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="金額"></div>
+  <div class="amtbox"><span>NT$</span><input id="edAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="金額，可輸入算式"><b id="edCalc" class="hidden" aria-live="polite"></b></div>
+  <div id="edOps" role="group" aria-label="計算機"><button type="button" data-op="+" aria-label="加">＋</button><button type="button" data-op="-" aria-label="減">－</button><button type="button" data-op="×" aria-label="乘">×</button><button type="button" data-op="÷" aria-label="除">÷</button><button type="button" data-op="(" aria-label="左括號">(</button><button type="button" data-op=")" aria-label="右括號">)</button><button type="button" data-op="=" aria-label="等於">＝</button></div>
   <label>分類</label><div id="edCats"></div>
   <div id="newCat" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="ncIcon" maxlength="2" value="🏷️" aria-label="圖示" style="width:56px;flex:none;text-align:center"><input id="ncName" maxlength="10" placeholder="新分類名稱（例：學費）" aria-label="新分類名稱"><button id="ncSave" type="button">新增</button></div>
   <label>專案</label><div class="chips" id="edProjs" style="margin-top:0"></div>
@@ -233,6 +236,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=27"></script>
-<script type="module" src="app.js?v=27"></script>
+<script src="config.js?v=28"></script>
+<script type="module" src="app.js?v=28"></script>
 </body></html>
