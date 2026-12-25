@@ -292,6 +292,22 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     check('結束專案：選單移除、目前專案清空', projects[0].closed === true && (await page.inputValue('#nlProj')) === '' && !(await page.textContent('#nlProj')).includes('台東之旅'));
     await page.click('nav button[data-tab="tabHome"]'); await page.click('#recent li.tx[data-id="T4"] .t'); await page.waitForSelector('#editDlg[open]');
     check('已結束專案的舊帳目仍保留專案', (await page.locator('#edProjs button.on').getAttribute('data-proj')) === pid); await page.click('#edClose'); await closed();
+    // 7f. 計算機
+    const amtOf = () => patches.filter(x => x.id === 'T4').pop().amount;
+    await page.click('#recent li.tx[data-id="T4"] .t'); await page.waitForSelector('#editDlg[open]');
+    check('只有數字時不顯示計算結果', await page.locator('#edCalc').isHidden());
+    await page.fill('#edAmt', '85*2'); check('輸入 85*2 即時顯示 170', (await page.textContent('#edCalc')).includes('170')); await shot('calc');
+    await page.click('#edSave'); await closed(); check('儲存算式結果 170', amtOf() === -170, amtOf());
+    await page.click('#recent li.tx[data-id="T4"] .t'); await page.waitForSelector('#editDlg[open]'); await page.fill('#edAmt', ''); await page.click('#edAmt');
+    await page.keyboard.type('120'); await page.click('#edOps button[data-op="÷"]'); await page.keyboard.type('4'); await page.click('#edOps button[data-op="+"]');
+    const np = patches.length; await page.click('#edSave'); await page.waitForTimeout(150);
+    check('算式不完整時不儲存', patches.length === np && await page.locator('#editDlg[open]').count() === 1 && (await page.textContent('#edCalc')).includes('還沒完成'));
+    await page.keyboard.type('5'); await page.click('#edOps button[data-op="="]'); check('按鍵輸入 120÷4+5，按＝變成 35', (await page.inputValue('#edAmt')) === '35');
+    await page.click('#edSave'); await closed(); check('儲存 35', amtOf() === -35, amtOf());
+    const n1 = inserts.length; await page.fill('#nlInput', '便當 85*2 停車 40'); await page.waitForSelector('#nlPreview .pv'); await shot('calcnl');
+    check('一句話預覽顯示算式與結果', (await page.textContent('#nlPreview')).includes('85*2') && (await page.textContent('#nlPreview')).includes('170'));
+    await page.click('#nlSave'); await page.waitForFunction(() => !document.getElementById('nlInput').value);
+    check('一句話存 -170、-40，備註不含算式', inserts.length === n1 + 2 && inserts[n1].amount === -170 && inserts[n1].note === '便當' && inserts[n1 + 1].amount === -40, inserts.slice(n1));
     // 8. 版本一致、有新版時頂端提示
     const R = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     const ver = JSON.parse(R('version.json')).version, num = ver.slice(1);
