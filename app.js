@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { parseInvoiceCsv } from './invoice-import.js?v=28';
-import { parse as parseSentence, calc, hasOp } from './nl-parse.js?v=28';
+import { parseInvoiceCsv } from './invoice-import.js?v=29';
+import { parse as parseSentence, calc, hasOp } from './nl-parse.js?v=29';
 
 // v3 操作改版（2026-12-01，Stanley 要求「操作要直覺」）：
 // 首頁以「本月支出」為主、待確認集中處理、記一筆與修改共用同一個底部視窗（分類用圖示格、日期有今天／昨天），
@@ -621,21 +621,73 @@ async function toJpeg(file) {
   } catch { return file; }   // 解不開就原檔上傳
 }
 // 上傳照片（信用卡帳單／發票）：兩個按鈕共用，差別只在 kind；n8n 依 kind 用不同的辨識提示與匯入方式
-const uploadPhotos = kind => async e => {
-  const files = [...e.target.files]; if (!files.length) return;
-  let ok = 0;
+async function uploadFiles(files, kind) {
+  let ok = 0; const failed = [];
   for (const [i, f] of files.entries()) {
     $('uploadInfo').textContent = `上傳中 ${i + 1}／${files.length}…`;
     const blob = await toJpeg(f), path = `${current.id}/${crypto.randomUUID()}.jpg`;
     const { error } = await sb.storage.from('statements').upload(path, blob, { contentType: 'image/jpeg' });
-    if (error) { toast('上傳失敗：' + error.message); continue; }
+    if (error) { toast('上傳失敗：' + error.message); failed.push(f); continue; }
     await run(sb.from('statement_uploads').insert({ ledger_id: current.id, holder: UPLOAD_HOLDER, storage_path: path, kind })); ok++;
   }
-  e.target.value = '';
   $('uploadInfo').textContent = `已上傳 ${ok} 張${kind === 'invoice' ? '發票' : '信用卡帳單'}。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。`;
   if (ok) toast(`已上傳 ${ok} 張 📷`); loadImports();
+  return failed;
+}
+const uploadPhotos = kind => async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  await uploadFiles(files, kind); e.target.value = '';
 };
 $('billFiles').onchange = uploadPhotos('card'); $('invFiles').onchange = uploadPhotos('invoice');
+
+// 貼上／拖放信用卡帳單截圖：先預覽、按「上傳辨識」才送出（避免剪貼簿裡的其他圖片被誤傳）
+let pasted = [];
+function renderPasted() {
+  for (const img of $('pasteList').querySelectorAll('img')) URL.revokeObjectURL(img.src);
+  $('pasteList').replaceChildren(...pasted.map((f, i) => {
+    const box = document.createElement('div'), img = document.createElement('img'), del = document.createElement('button');
+    box.className = 'pimg'; img.src = URL.createObjectURL(f); img.alt = `截圖 ${i + 1}`;
+    del.type = 'button'; del.textContent = '✕'; del.setAttribute('aria-label', `移除截圖 ${i + 1}`);
+    del.onclick = () => { pasted = pasted.filter(x => x !== f); renderPasted(); };
+    box.append(img, del); return box;
+  }));
+  show('pasteTray', pasted.length > 0); $('pasteSend').textContent = `上傳辨識（${pasted.length} 張）`;
+}
+function addPasted(files) {
+  const imgs = files.filter(f => f && f.type.startsWith('image/'));
+  if (imgs.length) { pasted.push(...imgs); renderPasted(); }
+  return imgs.length;
+}
+// 只有停在「匯入」頁、沒有開著視窗時才接收；貼文字不受影響
+const canPaste = () => current && !$('tabImport').classList.contains('hidden') && !document.querySelector('dialog[open]');
+document.addEventListener('paste', e => {
+  if (canPaste() && addPasted([...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()))) e.preventDefault();
+});
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+for (const ev of ['dragover', 'drop']) document.addEventListener(ev, e => {
+  if (!hasFiles(e) || !canPaste()) return;
+  e.preventDefault(); $('pasteBtn').classList.toggle('over', ev === 'dragover');
+  if (ev === 'drop' && !addPasted([...e.dataTransfer.files])) toast('只能放圖片檔');
+});
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('pasteBtn').classList.remove('over'); });
+// 按鈕：手機沒有 Ctrl+V，直接讀剪貼簿（瀏覽器會先詢問權限）
+$('pasteBtn').onclick = async () => {
+  try {
+    const files = [];
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find(t => t.startsWith('image/'));
+      if (type) files.push(new File([await item.getType(type)], 'paste', { type }));
+    }
+    if (!addPasted(files)) toast('剪貼簿裡沒有圖片，請先截圖');
+  } catch { toast('讀不到剪貼簿，請改按 Ctrl+V 或用「拍信用卡帳單」選圖'); }
+};
+$('pasteClear').onclick = () => { pasted = []; renderPasted(); };
+$('pasteSend').onclick = async () => {
+  const files = pasted; if (!files.length) return;
+  $('pasteSend').disabled = true;
+  try { pasted = [...await uploadFiles(files, 'card'), ...pasted.filter(f => !files.includes(f))]; }
+  finally { $('pasteSend').disabled = false; renderPasted(); }
+};
 
 $('csvFile').onchange = async e => {
   const file = e.target.files[0]; parsed = null; $('btnImport').disabled = true; if (!file) return;
@@ -664,7 +716,7 @@ $('btnImport').onclick = async () => {
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') render(); });
 // ===== 版本與更新 =====
 // 改版時一起改：這裡的 APP_VERSION、version.json、sw.js 的快取名稱、index.html／本檔 import 的 ?v=（dev/ui-mock-test.js 會檢查是否一致）
-const APP_VERSION = 'v28'; $('appVer').textContent = APP_VERSION;
+const APP_VERSION = 'v29'; $('appVer').textContent = APP_VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 // 清掉舊的 service worker 與快取後重新載入（手機卡在舊版時用）
 async function hardReload() {

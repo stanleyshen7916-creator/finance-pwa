@@ -82,6 +82,10 @@ li.dayhead:first-child{padding-top:4px}
 /* 匯入 */
 .upl2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.upl{display:block}
 .upl span{display:block;text-align:center;padding:18px;border:2px dashed #c7d2fe;border-radius:16px;color:var(--pri);font-weight:700;background:#f5f7ff}
+.pastebox{width:100%;margin-top:10px;padding:14px;border:2px dashed #c7d2fe;border-radius:16px;color:var(--pri);font-weight:700;background:#f5f7ff}
+.pastebox small{display:block;font-weight:400;color:#6b7280;margin-top:4px}.pastebox.over{background:#e0e7ff;border-color:var(--pri)}
+#pasteList{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pimg{position:relative;min-width:64px;min-height:44px}.pimg img{display:block;max-width:100%;max-height:180px;border:1px solid #e5e7eb;border-radius:8px}
+.pimg button{position:absolute;top:2px;right:2px;width:28px;height:28px;padding:0;border-radius:50%}
 #uploads li .err{font-size:13px;color:var(--exp);margin-top:4px}
 /* 底部分頁 */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:10}
@@ -178,6 +182,9 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
         <label class="upl"><input id="billFiles" type="file" accept="image/*" multiple style="display:none"><span>💳 拍信用卡帳單</span></label>
         <label class="upl"><input id="invFiles" type="file" accept="image/*" multiple style="display:none"><span>🧾 拍發票</span></label>
       </div>
+      <button type="button" id="pasteBtn" class="upl pastebox">📋 貼上帳單截圖<small>電腦：截圖後按 Ctrl+V，或把圖片拖到這裡</small></button>
+      <div id="pasteTray" class="hidden"><div id="pasteList"></div>
+        <div class="row"><button type="button" id="pasteSend">上傳辨識</button><button type="button" id="pasteClear">清除</button></div></div>
       <p class="muted" id="uploadInfo">可多張。電腦開著時約 5 分鐘內自動辨識；電腦關機時照片先保存，開機後處理。辨識完照片會刪除。發票有號碼的，和 CSV 匯入的同一張不會重複。</p>
       <ul id="uploads"></ul></div>
     <div class="card hidden" id="bankCard"><h2>🏦 這些刷卡是哪家銀行？</h2><ul id="bankList"></ul></div>
@@ -236,6 +243,6 @@ dialog#editDlg::backdrop{background:rgba(15,23,42,.35)}
   <button data-tab="tabImport"><span>📥</span>匯入</button>
   <button data-tab="tabBook"><span>👤</span>我的</button>
 </nav>
-<script src="config.js?v=28"></script>
-<script type="module" src="app.js?v=28"></script>
+<script src="config.js?v=29"></script>
+<script type="module" src="app.js?v=29"></script>
 </body></html>

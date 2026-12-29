@@ -218,6 +218,17 @@ const check = (n, ok, got) => { ok ? passed++ : failed++; console.log((ok ? 'PAS
     check('上傳紀錄標示「發票照片」與「帳單照片」', (await page.textContent('#uploads')).includes('發票照片') && (await page.textContent('#uploads')).includes('帳單照片'));
     check('已匯入（done）的上傳不顯示，失敗的留著並顯示原因', !(await page.textContent('#uploads')).includes('已匯入') && (await page.textContent('#uploads')).includes('失敗') && (await page.textContent('#uploads')).includes('連續逾時 3 次'));
     check('匯入紀錄只留有警示的（日期異常），正常對帳不顯示', await page.locator('#runsCard').isVisible() && (await page.textContent('#importRuns')).includes('日期異常') && !(await page.textContent('#importRuns')).includes('與帳單合計相符'));
+    // 7b2. 貼上截圖：先預覽，按上傳才送出
+    const paste = () => page.evaluate(b64 => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 's.png', { type: 'image/png' })); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, png.toString('base64'));
+    await paste(); await paste();
+    check('貼上兩張截圖只預覽、不自動上傳', (await page.locator('#pasteList img').count()) === 2 && uploads.length === 2);
+    await page.click('#pasteList .pimg button');
+    check('可移除單張截圖', (await page.locator('#pasteList img').count()) === 1);
+    await page.click('#pasteSend'); await page.waitForSelector('#pasteTray.hidden', { state: 'attached' });
+    check('貼上的截圖以 kind=card 上傳', uploads.length === 3 && uploads[2].kind === 'card' && uploads[2].storage_path.endsWith('.jpg'), uploads);
+    await page.click('nav button[data-tab="tabHome"]'); await paste();
+    check('不在匯入頁時貼上不收圖', (await page.locator('#pasteList img').count()) === 0);
+    await page.click('nav button[data-tab="tabImport"]');
     // 7c. 待處理：首頁提示 → 匯入頁；缺銀行、疑似重複
     await page.click('nav button[data-tab="tabHome"]');
     check('首頁提示缺銀行與疑似重複', await page.locator('#todoBar').isVisible() && (await page.textContent('#todoText')) === '2 筆刷卡沒有銀行、2 組疑似重複', await page.textContent('#todoText'));
